@@ -1,142 +1,130 @@
 """
-LANGKAH 2 - FUNGSI FITNESS
-  C = sum(HTM x orang) + sum(jarak km x Rp5.000 x kendaraan)    biaya total (Rp)
-  D = sum(lama kunjungan) + sum(waktu tempuh)                   durasi total (jam)
-  VALID  jika  C <= anggaran B  dan  D <= T = hari x jam per hari
+LANGKAH 6b - DEKODER DAN FITNESS
+Dekoder menelusuri slot tiap hari berurutan sambil mensimulasikan jam. Tempat yang tidak muat
+(tidak terjangkau, tutup sebelum selesai, pulang lewat jam selesai, atau anggaran kumulatif habis)
+dilewati. Karena itu setiap rencana PASTI layak dan tidak perlu penalti.
 
-  cost_score     = |C - B| / B
-  duration_score = |D - T| / T
-  penalti        = 10 x (kelebihan biaya relatif + kelebihan durasi relatif)
-  fitness        = (1 + minat) / (0,01 + cost_score + duration_score + penalti)
-
+Fitness dibandingkan berurutan (leksikografis), lebih besar lebih baik:
+  F = ( W, -U, V, -J, -B )
+  W  banyaknya destinasi wajib yang masuk rute
+  U  kekurangan terhadap minimum per hari = sum max(0, min_d - n_d)
+  V  nilai minat = sum minat_i x f_i,  f_i = 0,7^(peringkat_i - 1) dalam kelompok tag utama
+  J  jarak total (meter, termasuk pulang ke titik awal tiap hari)
+  B  biaya total (Rp): ruas + tiket + parkir
 """
-import math
 from dataclasses import dataclass, field
 
-from .data import DIKECUALIKAN
-
-TAXI_RATE_PER_KM = 5000
-SEATS_PER_VEHICLE = 4
-PENALTY = 10
-EPSILON = 0.01
-FALLBACK_KM = 15
-FALLBACK_HOURS = 1300 / 3600
+from .konfigurasi import FAKTOR_VARIASI
+from .kromosom import node
 
 
 @dataclass
-class TripInput:
-    budget: int = 1_000_000  # anggaran total rombongan (Rp)
-    days: int = 5
-    hours_per_day: float = 7
-    people: int = 2
-    tag_weights: dict = field(default_factory=dict)  # bobot minat per tag, mis. {"museum": 1, "history": 0.5}
-
-
-def validate_input(trip):
-    errors = []
-    if not trip.budget > 0:
-        errors.append("anggaran harus > 0")
-    if int(trip.days) != trip.days or trip.days < 1:
-        errors.append("jumlah hari minimal 1")
-    if not 0 < trip.hours_per_day <= 24:
-        errors.append("jam per hari harus 1 sampai 24")
-    if int(trip.people) != trip.people or trip.people < 1:
-        errors.append("jumlah orang minimal 1")
-    if errors:
-        raise ValueError("Masukan tidak valid: " + ", ".join(errors))
-
-
-def preference_of(tags, weights):
-    """Skor minat destinasi = bobot tertinggi di antara tag-nya / bobot tertinggi yang diisi pengguna."""
-    top = max([0, *weights.values()])
-    if top <= 0:
-        return 0.0
-    return max([0, *(weights.get(t, 0) for t in tags)]) / top
+class Visit:
+    node: int  # indeks lokal kandidat
+    tiba: int  # menit sejak 00.00
+    mulai: int
+    selesai: int
+    biaya_ruas: int  # ruas masuk
+    biaya_kunjungan: int
+    jarak_m: int  # ruas masuk
+    tempuh: int  # menit ruas masuk
 
 
 @dataclass
-class Problem:
-    """Masalah siap evaluasi. GA bekerja dengan indeks kandidat 0..n-1."""
-
-    trip: TripInput
-    destinasi: list  # semua destinasi di dataset
-    candidates: list  # candidates[c] = indeks destinasi di dataset
-    n: int
-    ticket: list
-    visit: list
-    dist_km: list  # matriks n x n antar kandidat (km)
-    travel_h: list  # matriks n x n antar kandidat (jam)
-    preference: list  # skor minat tiap kandidat, 0 sampai 1
-    target_hours: float  # T = hari x jam per hari
-    vehicles: int
-
-
-def build_problem(dataset, trip):
-    validate_input(trip)
-    cand = [d.index for d in dataset.destinasi if d.name not in DIKECUALIKAN]
-    n = len(cand)
-    dist_km = [[0.0] * n for _ in range(n)]
-    travel_h = [[0.0] * n for _ in range(n)]
-    for i, a in enumerate(cand):
-        for j, b in enumerate(cand):
-            if i == j:
-                continue
-            m = dataset.distance_m[a][b]
-            s = dataset.duration_s[a][b]
-            dist_km[i][j] = FALLBACK_KM if m <= 0 else m / 1000
-            travel_h[i][j] = FALLBACK_HOURS if s <= 0 else s / 3600
-    dest = dataset.destinasi
-    return Problem(
-        trip=trip,
-        destinasi=dest,
-        candidates=cand,
-        n=n,
-        ticket=[dest[a].ticket for a in cand],
-        visit=[dest[a].visit_hours for a in cand],
-        dist_km=dist_km,
-        travel_h=travel_h,
-        preference=[preference_of(dest[a].tags, trip.tag_weights) for a in cand],
-        target_hours=trip.days * trip.hours_per_day,
-        vehicles=math.ceil(trip.people / SEATS_PER_VEHICLE),
-    )
+class DayPlan:
+    visits: list = field(default_factory=list)
+    pulang: int = None  # jam tiba kembali di titik awal
+    biaya_pulang: int = 0
+    jarak_pulang: int = 0
+    tempuh_pulang: int = 0
+    skipped: list = field(default_factory=list)  # (node, alasan) yang dilewati dekoder
 
 
 @dataclass
-class Evaluation:
-    total_cost: float
-    total_hours: float
-    distance_km: float
-    cost_error: float  # (C - B) / B, negatif berarti di bawah anggaran
-    duration_error: float  # (D - T) / T, negatif berarti di bawah batas jam
-    preference: float  # rata-rata skor minat destinasi di rute
-    valid: bool
-    fitness: float
+class Plan:
+    days: list
+    cost: int
+    distance_m: int
+    W: int
+    U: int
+    V: float
+    fitness: tuple
+
+    @property
+    def distance_km(self):
+        return self.distance_m / 1000
+
+    @property
+    def n_places(self):
+        return sum(len(d.visits) for d in self.days)
+
+    def route(self):
+        return [[v.node for v in d.visits] for d in self.days]
 
 
-def evaluate_route(problem, route):
+def decode(problem, chrom):
     p = problem
-    ticket = sum(p.ticket[c] for c in route)
-    visit = sum(p.visit[c] for c in route)
-    pref = sum(p.preference[c] for c in route)
-    distance = sum(p.dist_km[a][b] for a, b in zip(route, route[1:]))
-    travel = sum(p.travel_h[a][b] for a, b in zip(route, route[1:]))
+    S = p.S
+    budget = p.trip.budget
+    biaya = 0  # selalu sudah memuat ongkos pulang dari posisi terakhir
+    days = []
+    for d in range(p.D):
+        mulai_d, akhir_d = p.hours[d]
+        posisi, waktu = S, mulai_d
+        plan = DayPlan()
+        for g in chrom[d]:
+            if not g:
+                continue
+            x = node(g)
+            tempuh = p.t[posisi][x]
+            pulang_t = p.t[x][S]
+            if tempuh is None or pulang_t is None or p.c[posisi][x] is None or p.c[x][S] is None:
+                plan.skipped.append((x, "tidak terjangkau"))
+                continue
+            buka, tutup = p.window[d][x]
+            tiba = waktu + tempuh
+            mulai = max(tiba, buka)
+            selesai = mulai + p.dur[x]
+            if selesai > tutup:
+                plan.skipped.append((x, "tutup sebelum kunjungan selesai"))
+                continue
+            if selesai + pulang_t > akhir_d:
+                plan.skipped.append((x, "tidak sempat kembali sebelum jam selesai"))
+                continue
+            biaya_baru = biaya - p.c[posisi][S] + p.c[posisi][x] + p.k[x] + p.c[x][S]
+            if biaya_baru > budget:
+                plan.skipped.append((x, "anggaran tidak cukup"))
+                continue
+            plan.visits.append(Visit(x, tiba, mulai, selesai, p.c[posisi][x], p.k[x], p.dist[posisi][x], tempuh))
+            posisi, waktu, biaya = x, selesai, biaya_baru
+        if plan.visits:
+            plan.biaya_pulang = p.c[posisi][S]
+            plan.jarak_pulang = p.dist[posisi][S]
+            plan.tempuh_pulang = p.t[posisi][S]
+            plan.pulang = waktu + plan.tempuh_pulang
+        days.append(plan)
+    return evaluate_plan(problem, days, biaya)
 
-    total_cost = ticket * p.trip.people + distance * TAXI_RATE_PER_KM * p.vehicles
-    total_hours = visit + travel
-    B, T = p.trip.budget, p.target_hours
-    cost_error = (total_cost - B) / B
-    duration_error = (total_hours - T) / T
-    preference = pref / len(route) if route else 0.0
 
-    penalty = PENALTY * (max(0, cost_error) + max(0, duration_error))
-    fitness = (1 + preference) / (EPSILON + abs(cost_error) + abs(duration_error) + penalty)
-    return Evaluation(
-        total_cost=total_cost,
-        total_hours=total_hours,
-        distance_km=distance,
-        cost_error=cost_error,
-        duration_error=duration_error,
-        preference=preference,
-        valid=total_cost <= B and total_hours <= T,
-        fitness=fitness,
-    )
+def nilai_minat(problem, nodes):
+    """V = sum minat_i x 0,7^(peringkat-1); peringkat dalam kelompok tag utama menurut minat menurun, seri -> ID."""
+    groups = {}
+    for i in nodes:
+        tag = problem.main_tag[i]
+        if tag is not None and problem.interest[i] > 0:
+            groups.setdefault(tag, []).append(i)
+    V = 0.0
+    for anggota in groups.values():
+        anggota.sort(key=lambda i: (-problem.interest[i], problem.nodes[i]))
+        for rank, i in enumerate(anggota):
+            V += problem.interest[i] * FAKTOR_VARIASI**rank
+    return round(V, 9)
+
+
+def evaluate_plan(problem, days, biaya):
+    nodes = [v.node for d in days for v in d.visits]
+    W = sum(1 for i in nodes if i in problem.mandatory)
+    U = sum(max(0, problem.min_d[d] - len(days[d].visits)) for d in range(problem.D))
+    V = nilai_minat(problem, nodes)
+    J = sum(v.jarak_m for d in days for v in d.visits) + sum(d.jarak_pulang for d in days)
+    return Plan(days=days, cost=biaya, distance_m=J, W=W, U=U, V=V, fitness=(W, -U, V, -J, -biaya))
