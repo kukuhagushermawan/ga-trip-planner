@@ -1,1 +1,2 @@
+# Aplikasi hanya memakai pustaka standar Python. pytest dipakai untuk uji.
 pytest>=8
