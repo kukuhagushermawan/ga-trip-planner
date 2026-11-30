@@ -109,7 +109,7 @@ def trip_dari_dict(data, dataset):
 
 
 def config_dari_dict(data):
-    """Bagian "ga" kamus masukan -> GAConfig (nilai yang tidak diisi memakai bawaan rancangan)."""
+    """Bagian "ga" kamus masukan -> GAConfig (nilai yang tidak diisi memakai nilai bawaan)."""
     ga = data.get("ga") or {}
     cfg = GAConfig()
     hasil = GAConfig(

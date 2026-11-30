@@ -103,7 +103,7 @@ def _menit(hhmm):
 
 def parse_jam_buka(opening_hours):
     """
-    Aturan membaca jam buka (dokumen rancangan):
+    Aturan membaca jam buka:
       - tidak ada data                          -> None (dianggap buka sepanjang hari)
       - satu periode tanpa jam tutup            -> buka 24 jam setiap hari
       - periode dengan tutup di hari yang sama  -> (buka, tutup)

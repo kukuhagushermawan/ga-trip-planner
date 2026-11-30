@@ -1,6 +1,6 @@
 """
 LANGKAH 7 - RENCANA WISATA (keluaran)
-Mengubah hasil GA menjadi rencana yang bisa dibaca, sesuai tabel Keluaran di dokumen rancangan:
+Mengubah hasil GA menjadi jadwal perjalanan yang mudah dibaca:
 
   per hari     tempat berurutan: jam tiba, mulai, selesai, dan jam kembali ke titik awal
   per tempat   nama, tag, tiket, parkir, nilai minat, jam buka hari itu

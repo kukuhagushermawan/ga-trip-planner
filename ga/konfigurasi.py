@@ -1,7 +1,6 @@
 """
 PARAMETER PENGEMBANG
 Semua angka yang diatur tim (bukan diisi pengguna) dikumpulkan di sini supaya mudah diubah dan diuji.
-Sumber tiap nilai: dokumen "Rancangan Sistem Perencana Wisata Jakarta (GA, Team OP)", tabel Parameter pengembang.
 """
 from dataclasses import dataclass
 
@@ -23,7 +22,7 @@ class Moda:
 
 
 MODA = {
-    # Tarif taksi online Rp5.000/km tanpa tarif dasar (kode lama dan Paper 2; dalam batas Permenhub 118/2018 Zona I)
+    # Tarif taksi online Rp5.000/km tanpa tarif dasar (Qomariyah & Kazakov, 2021; dalam batas Permenhub 118/2018 Zona I)
     "taksi": Moda("Taksi online", bensin_rp_per_liter=5000, km_per_liter=1, kapasitas=4, parkir=0),
     # Pertalite Rp10.000/liter; mobil 12 km/liter (Rp833,33/km); parkir Rp5.000 per kunjungan (Pergub DKI 31/2017)
     "mobil": Moda("Mobil pribadi", bensin_rp_per_liter=10000, km_per_liter=12, kapasitas=4, parkir=5000),

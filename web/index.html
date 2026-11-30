@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Kamu tentukan tujuannya, kami bantu atur perjalanannya. Susun jadwal perjalanan di Jakarta sesuai waktu, anggaran, dan tempat yang kamu sukai.">
+  <title>Jakarta Trip Planner</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d1d27'/%3E%3Cpath d='M16 5c1.7 1.8 1.7 3.6 0 4.9-1.7-1.3-1.7-3.1 0-4.9z' fill='%23e8a83a'/%3E%3Cpath d='M14.4 11.5h3.2l1 11h-5.2z' fill='%23fff'/%3E%3Cpath d='M9.5 23.5h13V26h-13z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+  <!-- ========================= navigasi ========================= -->
+  <header class="nav">
+    <a class="brand" href="#top">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#1d1d27"/>
+        <path d="M16 5c1.7 1.8 1.7 3.6 0 4.9-1.7-1.3-1.7-3.1 0-4.9z" fill="#e8a83a"/>
+        <path d="M14.4 11.5h3.2l1 11h-5.2z" fill="#fff"/>
+        <path d="M9.5 23.5h13V26h-13z" fill="#fff"/>
+      </svg>
+      <span class="brand-text">Jakarta Trip Planner</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#plan">Plan Trip</a>
+      <a href="#hasil" id="nav-rencana" hidden>Your Plan</a>
+      <a href="#destinations">Destinations</a>
+    </nav>
+  </header>
+
+  <!-- ========================= halaman utama ========================= -->
+  <section class="hero" id="top">
+    <img class="hero-img" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Jakarta_Panorama.jpg/1920px-Jakarta_Panorama.jpg"
+         alt="Panorama Jakarta dengan Monas di tengah taman kota" referrerpolicy="no-referrer">
+    <div class="hero-text">
+      <h1>Mau jalan-jalan<br>ke Jakarta?</h1>
+      <p class="hero-sub">Tentukan waktu, anggaran, dan tempat yang ingin kamu kunjungi. Kami bantu susun jadwal perjalanan agar liburanmu lebih mudah dan terencana.</p>
+      <a class="btn btn-light" href="#plan">Mulai Rencanakan Perjalanan</a>
+    </div>
+    <p class="photo-credit">Foto: Gunawan Kartapranata, CC BY-SA 3.0, via Wikimedia Commons</p>
+  </section>
+
+  <!-- ========================= pengaturan perjalanan ========================= -->
+  <section class="band" id="plan">
+    <div class="container">
+      <header class="section-head">
+        <h2>Atur Perjalananmu</h2>
+        <p>Isi beberapa informasi berikut untuk mendapatkan jadwal perjalanan yang sesuai dengan keinginanmu.</p>
+      </header>
+
+      <form id="form" autocomplete="off" novalidate>
+        <div class="form-grid">
+
+          <fieldset class="panel">
+            <legend><span class="no">1</span>Mulai perjalanan dari mana?</legend>
+            <p class="panel-help">Masukkan tempat kamu memulai dan mengakhiri perjalanan setiap hari. Pilih lokasi yang paling dekat dengan hotel atau penginapanmu.</p>
+            <label class="fld" for="titik-awal">Lokasi keberangkatan</label>
+            <div class="picker" data-picker="titik_awal">
+              <input type="text" class="field" id="titik-awal" placeholder="Cari nama tempat…">
+              <ul class="options" hidden></ul>
+            </div>
+            <div class="quick" id="pilihan-cepat"></div>
+            <div class="start-preview" id="pratinjau-awal"></div>
+            <label class="check">
+              <input type="checkbox" id="kunjungi-awal">
+              <span>Sekalian kunjungi tempat ini</span>
+            </label>
+          </fieldset>
+
+          <fieldset class="panel">
+            <legend><span class="no">2</span>Kapan dan berapa lama?</legend>
+            <p class="panel-help">Tentukan berapa hari kamu akan jalan-jalan, serta jam mulai dan selesai perjalanan setiap harinya.</p>
+            <div class="row-2">
+              <label class="fld">Berapa hari?<input type="number" class="field" id="hari" min="1" max="7" value="2"></label>
+              <label class="fld">Mulai hari<select class="field" id="hari-mulai"></select></label>
+            </div>
+            <div class="row-2" id="jam-sama">
+              <label class="fld">Jam mulai<input type="time" class="field" id="jam-mulai" value="09:00"></label>
+              <label class="fld">Jam selesai<input type="time" class="field" id="jam-selesai" value="17:00"></label>
+            </div>
+            <label class="check">
+              <input type="checkbox" id="jam-beda">
+              <span>Atur jam berbeda setiap hari</span>
+            </label>
+            <div id="jam-per-hari" class="per-day" hidden></div>
+            <p class="sub-label">Berapa tempat yang ingin dikunjungi per hari?</p>
+            <div class="row-2">
+              <label class="fld">Paling sedikit<input type="number" class="field" id="min-hari" min="0" placeholder="Bebas"></label>
+              <label class="fld">Paling banyak<input type="number" class="field" id="maks-hari" min="0" placeholder="Bebas"></label>
+            </div>
+          </fieldset>
+
+          <fieldset class="panel">
+            <legend><span class="no">3</span>Siapa saja yang ikut?</legend>
+            <p class="panel-help">Masukkan jumlah orang yang ikut agar perhitungan anggaran sesuai dengan jumlah peserta perjalanan.</p>
+            <div class="row-2">
+              <label class="fld">Dewasa<input type="number" class="field" id="dewasa" min="1" value="2"></label>
+              <label class="fld">Anak-anak<input type="number" class="field" id="anak" min="0" value="0"></label>
+            </div>
+            <label class="fld">Total anggaran
+              <span class="prefix"><span>Rp</span><input type="text" inputmode="numeric" class="field" id="anggaran" value="1.000.000"></span>
+            </label>
+            <p class="note">Anggaran digunakan untuk tiket masuk, transportasi, dan parkir. Biaya makan dan penginapan belum termasuk.</p>
+          </fieldset>
+
+          <fieldset class="panel">
+            <legend><span class="no">4</span>Naik apa?</legend>
+            <p class="panel-help">Pilih transportasi yang akan kamu gunakan selama perjalanan. Pilihan ini berlaku untuk seluruh hari perjalanan.</p>
+            <div class="modes" id="moda" role="radiogroup" aria-label="Transportasi"></div>
+          </fieldset>
+
+          <fieldset class="panel">
+            <legend><span class="no">5</span>Tempat seperti apa yang kamu sukai?</legend>
+            <p class="panel-help">Atur tingkat ketertarikanmu pada setiap kategori dengan menggeser pilihan dari 0 sampai 1.</p>
+            <div class="interests" id="minat"></div>
+            <p class="note">Jika semua kategori dibiarkan pada angka 0, setiap jenis tempat akan dianggap memiliki tingkat ketertarikan yang sama.</p>
+          </fieldset>
+
+          <fieldset class="panel">
+            <legend><span class="no">6</span>Ada tempat yang ingin kamu kunjungi?</legend>
+            <p class="panel-help">Tambahkan tempat yang wajib kamu kunjungi atau tempat yang ingin kamu lewati. Bagian ini boleh dikosongkan jika belum ada pilihan.</p>
+            <label class="fld" for="cari-wajib">Wajib dikunjungi</label>
+            <div class="picker" data-picker="wajib">
+              <input type="text" class="field" id="cari-wajib" placeholder="Cari tempat yang ingin kamu kunjungi…">
+              <ul class="options" hidden></ul>
+            </div>
+            <ul class="chips" id="chips-wajib"></ul>
+            <label class="fld space" for="cari-hindari">Lewati tempat ini</label>
+            <div class="picker" data-picker="hindari">
+              <input type="text" class="field" id="cari-hindari" placeholder="Cari tempat yang ingin kamu lewati…">
+              <ul class="options" hidden></ul>
+            </div>
+            <ul class="chips" id="chips-hindari"></ul>
+          </fieldset>
+        </div>
+
+        <div class="submit-row">
+          <p class="form-error" id="cek-isian" role="alert" hidden></p>
+          <button type="submit" class="btn btn-dark btn-lg" id="tombol">Buat Jadwal Perjalanan</button>
+          <p class="note" id="status-teks"></p>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ========================= hasil jadwal perjalanan ========================= -->
+  <section class="results" id="hasil" aria-live="polite" hidden>
+    <div class="container">
+
+      <div id="memuat" class="loading" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <div>
+          <h2>Sebentar, jadwal perjalananmu sedang disusun…</h2>
+          <p>Kami mencocokkan jam buka, jarak, dan anggaran untuk setiap hari.</p>
+        </div>
+      </div>
+
+      <div id="galat" class="error" hidden></div>
+
+      <div id="rencana" hidden>
+        <header class="section-head">
+          <h2>Jadwal Perjalananmu Sudah Siap!</h2>
+          <p>Jadwal perjalanan telah disusun berdasarkan waktu, anggaran, transportasi, dan tempat yang kamu sukai. Sekarang kamu tinggal mengikuti rutenya dan menikmati perjalanan!</p>
+          <p class="plan-meta" id="meta-rencana"></p>
+          <div class="plan-actions">
+            <button type="button" class="btn btn-outline" id="lihat-rute">Lihat Rute</button>
+            <button type="button" class="btn btn-outline" id="buat-ulang" title="Susun jadwal alternatif dengan pengaturan yang sama">Buat Ulang Jadwal</button>
+            <button type="button" class="btn btn-dark" id="simpan-jadwal" title="Simpan sebagai PDF atau cetak">Simpan Jadwal</button>
+          </div>
+        </header>
+
+        <h3 class="block-title">Ringkasan Perjalanan</h3>
+        <dl class="stats" id="ringkasan"></dl>
+        <div class="budget" id="anggaran-bar"></div>
+
+        <aside class="notice" id="kotak-peringatan" hidden>
+          <h3>Catatan</h3>
+          <ul id="peringatan"></ul>
+        </aside>
+
+        <aside class="notice saved" id="bar-kunci" hidden>
+          <div>
+            <h3 id="judul-kunci"></h3>
+            <p>Destinasi yang dikunci tetap berada di hari yang sama saat jadwal dibuat ulang.</p>
+          </div>
+          <div class="notice-actions">
+            <button type="button" class="btn btn-outline" id="lepas-kunci">Lepas Kunci</button>
+            <button type="button" class="btn btn-dark" id="cari-ulang">Buat Ulang Jadwal</button>
+          </div>
+        </aside>
+
+        <div class="plan-layout">
+          <div class="plan-list">
+            <h3 class="block-title">Detail Jadwal Harian</h3>
+            <nav class="day-tabs" id="tab-hari" role="tablist" aria-label="Pilih hari"></nav>
+            <div id="jadwal"></div>
+          </div>
+          <div class="plan-map" id="rute">
+            <div id="peta" class="map" role="region" aria-label="Rute perjalanan"></div>
+            <div class="map-legend" id="legenda"></div>
+            <div class="map-fallback" id="peta-gagal" hidden>
+              <h3>Peta belum bisa dimuat</h3>
+              <p>Peta membutuhkan koneksi internet. Jadwal perjalananmu tetap bisa digunakan.</p>
+            </div>
+          </div>
+        </div>
+
+        <details class="ga">
+          <summary>Detail perhitungan <span>cara algoritma genetika menyusun jadwal ini</span></summary>
+          <svg id="konvergensi" class="chart" role="img" aria-label="Nilai minat terbaik per generasi"></svg>
+          <dl class="kv" id="info-ga"></dl>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================= inspirasi destinasi ========================= -->
+  <section class="gallery" id="destinations">
+    <div class="container">
+      <header class="section-head">
+        <h2>Cari Inspirasi Tempat</h2>
+        <p>Temukan berbagai tempat menarik di Jakarta dan sekitarnya. Pilih destinasi yang ingin kamu kunjungi, tandai tempat yang ingin dilewati, atau tentukan lokasi awal perjalananmu.</p>
+      </header>
+      <div class="gallery-tools">
+        <div class="filter" id="filter-tag" role="group" aria-label="Kategori"></div>
+        <input type="search" class="field search" id="cari-galeri" placeholder="Cari nama tempat…" aria-label="Cari nama tempat">
+      </div>
+      <div class="cards" id="galeri"></div>
+      <div class="more"><button type="button" class="btn btn-dark" id="lebih-banyak">Lihat Semua Destinasi</button></div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <p class="brand light">Jakarta Trip Planner</p>
+        <p>Temukan tempat menarik, susun perjalanan, dan nikmati setiap momen di Jakarta.</p>
+      </div>
+      <div>
+        <h4>Sumber Data</h4>
+        <p>Data tempat, jarak, dan waktu tempuh mengacu pada Qomariyah &amp; Kazakov (2021). Data peta menggunakan OpenStreetMap. Foto berasal dari sumber masing-masing dan Wikimedia Commons.</p>
+      </div>
+      <div>
+        <h4>Tim Pengembang</h4>
+        <p>Azhar Maulana<br>Kukuh Agus Hermawan</p>
+      </div>
+    </div>
+    <p class="container copyright">© 2026 Jakarta Trip Planner</p>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/app.js"></script>
+</body>
+</html>
