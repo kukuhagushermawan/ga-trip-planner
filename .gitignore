@@ -1,8 +1,20 @@
+# Python
 __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
 venv/
+.env
+
+# Editor, OS, alat lokal
 .vscode/
+.idea/
+.claude/
 .DS_Store
 Thumbs.db
+
+# Hasil eksperimen (dibuat ulang dengan python eksperimen.py)
+hasil_eksperimen.csv
+
+# Dokumen tugas (diagram, naskah, presentasi) disimpan di luar repositori
+docs/
