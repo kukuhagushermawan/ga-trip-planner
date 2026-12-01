@@ -42,6 +42,7 @@ Tidak ada tahap build atau dependensi yang perlu dipasang. Cek hidup tersedia di
 |---|---|
 | Railway, Heroku, dan sejenisnya | otomatis memakai `Procfile` (`web: python app.py`) |
 | Render | buat *Web Service*, kosongkan *Build Command*, isi *Start Command* dengan `python app.py` |
+| Vercel | `vercel deploy --prod`; `vercel.json` menjalankan `api/index.py` sebagai fungsi Python untuk semua jalur |
 
 Satu pencarian memakai CPU beberapa detik. Batas atas parameter GA lewat API dijaga di `app.py` (`BATAS_GA`).
 
@@ -224,6 +225,7 @@ web/
 data/                  destinasi, matriks jarak dan waktu tempuh
 tests/test_ga.py       uji unit
 Procfile               perintah menjalankan server saat deploy
+vercel.json, api/      konfigurasi dan titik masuk deploy Vercel
 hasil_tuning*.csv/json  hasil hyperparameter tuning untuk tabel laporan
 ```
 

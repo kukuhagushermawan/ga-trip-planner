@@ -1,0 +1,12 @@
+# Tidak diunggah ke Vercel: fungsi hanya memakai api/, app.py, ga/, data/, dan web/
+.claude
+.pytest_cache
+__pycache__
+*.pyc
+.venv
+venv
+.env
+docs
+tests
+hasil_*
+Procfile
