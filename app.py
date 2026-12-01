@@ -62,7 +62,6 @@ def data_awal():
                 "id": d.id, "nama": d.nama, "nama_asli": d.name, "tags": list(d.tags), "lat": d.lat, "lng": d.lng,
                 "tiket": d.ticket, "durasi": round(d.visit_hours * 60), "foto": d.photo, "foto_kredit": d.photo_credit,
                 "jam": list(d.opening) if d.opening else None,
-                "jam_dasar": d.opening_basis, "jam_sumber": d.opening_source,
             }
             for d in kandidat
         ],

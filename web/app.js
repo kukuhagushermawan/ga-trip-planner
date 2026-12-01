@@ -99,16 +99,18 @@ function jamMingguan(jamHari) {
 }
 
 /* Foto tempat. Jika gagal dimuat, diganti gambar datar supaya tata letak tetap rapi. */
-function foto(d, kelas = "") {
+function foto(d, kelas = "", besar = false) {
   const wadah = el("div", { class: `ph ${kelas}` });
   const cadangan = () => { wadah.classList.add("empty"); wadah.replaceChildren(); };
   if (!d.foto) {
     cadangan();
     return wadah;
   }
+  // foto Wikimedia di dialog detail memakai ukuran 960px supaya tajam; kembali ke ukuran asal bila tidak ada
+  const src = besar ? d.foto.replace("/500px-", "/960px-") : d.foto;
   wadah.append(el("img", {
-    src: d.foto, alt: "", loading: "lazy", referrerpolicy: "no-referrer", decoding: "async",
-    onerror: cadangan,
+    src, alt: "", loading: "lazy", referrerpolicy: "no-referrer", decoding: "async",
+    onerror: (e) => { if (e.target.src !== d.foto) e.target.src = d.foto; else cadangan(); },
     onload: (e) => { if (e.target.naturalWidth <= 120) cadangan(); }, // gambar pengganti dari situs (foto dihapus)
   }));
   return wadah;
@@ -462,34 +464,23 @@ function gambarGaleri() {
   $("#lebih-banyak").textContent = `Lihat semua ${daftar.length} tempat`;
 }
 
-function sumberJam(d) {
-  if (d.jam_dasar === "gmaps") return "Google Maps, Desember 2026";
-  if (d.jam_dasar === "dataset") return "Google Places (data asli, 2020)";
-  try { return new URL(d.jam_sumber.split(" ")[0]).hostname.replace(/^www\./, ""); } catch { return "situs resmi atau berita"; }
+/* "Zhmila, CC0, via Wikimedia Commons" -> "Zhmila, Wikimedia Commons" */
+function kreditFoto(teks) {
+  return teks.replace(/, (CC0|Public domain),/, ",").replace(/, via /, ", ");
 }
 
 function bukaDetail(d) {
   const dialog = $("#detail-tempat");
-  const aksi = [
-    ["Berangkat dari sini", state.titikAwal === d.id, () => aturTitikAwal(d.id)],
-    ["Harus dikunjungi", state.wajib.includes(d.id), () => tambahDaftar("wajib", d.id)],
-    ["Lewati", state.hindari.includes(d.id), () => tambahDaftar("hindari", d.id)],
-  ];
   dialog.replaceChildren(
     el("button", { type: "button", class: "close", "aria-label": "Tutup", text: "×", onclick: () => dialog.close() }),
-    foto(d),
+    foto(d, "", true),
     el("h2", { id: "detail-nama", text: d.nama }),
     el("p", { class: "cat", text: kategori(d.tags) }),
     el("dl", {},
       el("dt", { text: "Tiket masuk" }), el("dd", { text: d.tiket ? `${rp(d.tiket)} per orang` : "Gratis" }),
       el("dt", { text: "Lama di sana" }), el("dd", { text: `Sekitar ${lama(d.durasi)}` }),
-      el("dt", { text: "Jam buka" }), el("dd", { text: jamMingguan(d.jam) }),
-      el("dt", { text: "Sumber jam" }), el("dd", { text: sumberJam(d) })),
-    d.foto_kredit ? el("p", { class: "credit", text: `Foto: ${d.foto_kredit}` }) : null,
-    el("div", { class: "acts" }, aksi.map(([label, aktif, fn]) => el("button", {
-      type: "button", class: "btn btn-soft", "aria-pressed": String(aktif), text: label,
-      onclick: () => { fn(); dialog.close(); },
-    }))));
+      el("dt", { text: "Jam buka" }), el("dd", { text: jamMingguan(d.jam) })),
+    d.foto_kredit ? el("p", { class: "credit", text: `Foto: ${kreditFoto(d.foto_kredit)}` }) : null);
   dialog.showModal();
 }
 
