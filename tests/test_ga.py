@@ -2,7 +2,8 @@
 Uji perangkat lunak:
 dekoder (kasus contoh), kapasitas dan kelayakan (10.000 kromosom acak), operator, pra-cek,
 penyaringan, urutan fitness, keterulangan, moda, dan jam buka (termasuk jam buka yang diisi tim).
-Ditambah uji untuk bentuk masukan, keluaran rencana, API UI web, dan perintah terminal.
+Ditambah uji untuk bentuk masukan, keluaran rencana, API UI web, perintah terminal, faktor variasi,
+hyperparameter tuning, dan metode ga_tuned.
 
   python -m pytest
 """
@@ -297,6 +298,25 @@ def test_faktor_variasi_dan_tag_utama(contoh):
     assert v == pytest.approx(1 + 0.7 + 0.5 + 0.7 * 0.5)
 
 
+def test_faktor_variasi_bisa_diatur(contoh):
+    """Faktor variasi jadi atribut Problem (bawaan 0,7) dan parameter GAConfig untuk tuning."""
+    from dataclasses import replace
+
+    from ga.fitness import nilai_minat
+
+    p = contoh
+    nodes = [p.local(x) for x in (M, B, N, K)]
+    assert p.faktor_variasi == 0.7
+    assert nilai_minat(p, nodes, faktor=0.5) == pytest.approx(1 + 0.5 + 0.5 + 0.5 * 0.5)
+    assert nilai_minat(replace(p, faktor_variasi=0.5), nodes) == nilai_minat(p, nodes, faktor=0.5)
+    for salah in (0, 1.2):
+        with pytest.raises(ValueError):
+            validate_config(GAConfig(faktor_variasi=salah))
+    hasil = run_ga(p, GAConfig(pop_size=10, generations=5, seed=1, faktor_variasi=0.9))
+    v_ulang = nilai_minat(p, [v.node for d in hasil.plan.days for v in d.visits])  # dinilai ulang dengan 0,7
+    assert hasil.plan.V >= v_ulang  # faktor 0,9 tidak pernah memberi V lebih kecil daripada 0,7
+
+
 def test_bobot_kosong_semua_tag_bobot_satu():
     p = build_problem(contoh_dataset(), contoh_trip(tag_weights={}))
     assert p.weights_default and all(x == 1 for x in p.interest)
@@ -364,13 +384,17 @@ def real():
 
 
 def test_jam_buka_dataset_nyata(real):
+    bi = cari_destinasi(real, "Museum Bank Indonesia")
+    assert bi.jam_buka(5) == (480, 720)  # Jumat 08.00-12.00 dan 13.00-15.30 -> sesi terpanjang
     mandiri = cari_destinasi(real, "Museum Mandiri")
-    assert mandiri.jam_buka(5) == (480, 690)  # Jumat 08.00-11.30 dan 13.00-15.30
     assert mandiri.jam_buka(1) is None  # Senin tutup
-    assert mandiri.jam_buka(2) == (540, 930)
+    assert mandiri.jam_buka(2) == (540, 960)
     tim = cari_destinasi(real, "Taman Ismail Marzuki")
     assert tim.jam_buka(0) == (480, 1440) and tim.jam_buka(1) == (480, 1440)  # tutup lewat tengah malam
-    assert cari_destinasi(real, "Apartemen Taman Melati").jam_buka(3) == SEHARIAN  # 24 jam
+    assert cari_destinasi(real, "Tugu Kunstkring Paleis").jam_buka(3) == (660, 1440)  # tutup 00.00
+    assert cari_destinasi(real, "Istiqlal Mosque").jam_buka(3) == SEHARIAN  # 24 jam
+    aditya = cari_destinasi(real, "Aditya Jaya Temple")  # 24 jam pada hari tertentu saja
+    assert aditya.jam_buka(2) == SEHARIAN and aditya.jam_buka(0) == (480, 1380)
     # tempat tanpa data jam buka dianggap buka sepanjang hari
     tanpa = parse_destinasi('{"places": [{"name": "X", "tags": ["museum"], "ticketPrice": "0", '
                             '"visitDuration": "1", "geometry": {"location": {"lat": 0, "lng": 0}}}]}')[0]
@@ -380,20 +404,24 @@ def test_jam_buka_dataset_nyata(real):
 def test_jumlah_data_jam_buka(real):
     assert len(real.destinasi) == 201
     kandidat = [d for d in real.destinasi if d.name not in DIKECUALIKAN]
-    assert len(DIKECUALIKAN) == 8 and len(kandidat) == 193
-    # semua destinasi punya jam buka; asal tiap jam buka tercatat di opening_hours.source
-    assert all(d.punya_jam_buka and d.opening_source for d in real.destinasi)
-    asal = [d.opening_basis for d in real.destinasi]
-    assert (asal.count("dataset"), asal.count("web"), asal.count("estimate")) == (100, 36, 65)
-    assert sum(d.opening_basis == "dataset" for d in kandidat) == 97  # hasil audit data
+    assert len(DIKECUALIKAN) == 53 and len(kandidat) == 148
+    # semua kandidat punya jam buka yang sumbernya tercatat; tidak ada lagi jam perkiraan
+    assert all(d.punya_jam_buka and d.opening_source for d in kandidat)
+    asal = [d.opening_basis for d in kandidat]
+    assert (asal.count("gmaps"), asal.count("web"), asal.count("dataset")) == (128, 11, 9)
+    assert all("Google Maps" in d.opening_source for d in kandidat if d.opening_basis == "gmaps")
+    # tempat tanpa jam yang bisa dipastikan tidak punya jam sama sekali dan selalu dikecualikan
+    tanpa = [d for d in real.destinasi if not d.punya_jam_buka]
+    assert tanpa and all(d.name in DIKECUALIKAN for d in tanpa)
 
 
 def test_foto_destinasi(real):
     kandidat = [d for d in real.destinasi if d.name not in DIKECUALIKAN]
     asal = [d.photo_source for d in kandidat]
-    assert (asal.count("dataset"), asal.count("wikimedia"), asal.count("none")) == (99, 42, 52)
-    assert all(d.photo.startswith(("http://", "https://")) and d.photo_credit for d in kandidat if d.photo_source != "none")
-    assert all(not d.photo for d in kandidat if d.photo_source == "none")
+    assert (asal.count("dataset"), asal.count("wikimedia"), asal.count("web"), asal.count("arsip")) == (79, 36, 22, 11)
+    # setiap kandidat punya foto beserta kreditnya
+    assert all(d.photo.startswith("https://") and d.photo_credit for d in kandidat)
+    assert all(d.photo.startswith("https://web.archive.org/web/") for d in kandidat if d.photo_source == "arsip")
     assert all("CC" in d.photo_credit or "Public domain" in d.photo_credit
                for d in kandidat if d.photo_source == "wikimedia")  # lisensi bebas tercatat
     wiki = "https://upload.wikimedia.org/wikipedia/commons/"
@@ -404,11 +432,12 @@ def test_foto_destinasi(real):
 
 def test_jam_tambahan_dataset_nyata(real):
     wayang = cari_destinasi(real, "Wayang Museum")
-    assert wayang.opening_basis == "web" and wayang.jam_buka(1) is None and wayang.jam_buka(2) == (540, 900)
+    assert wayang.opening_basis == "gmaps" and wayang.jam_buka(1) is None and wayang.jam_buka(2) == (540, 900)
     air_mancur = cari_destinasi(real, "Monas Dancing Fountain")
     assert air_mancur.jam_buka(6) == (1170, 1260) and air_mancur.jam_buka(3) is None
     assert cari_destinasi(real, "Taman Menteng").jam_buka(1) == SEHARIAN
-    assert cari_destinasi(real, "Museum Transportasi").jam_perkiraan
+    assert cari_destinasi(real, "Museum Transportasi").opening_basis == "gmaps"
+    assert cari_destinasi(real, "Museum Bank Indonesia").jam_buka(2) == (480, 720)  # dua sesi -> sesi terpanjang
 
 
 # =====================================================================================================
@@ -574,11 +603,11 @@ def test_keluaran_lengkap_dan_konsisten(real):
     assert r["fitness"][0] == r["ringkasan"]["wajib_masuk"] == 1  # Wayang Museum masuk rencana
     for h in r["hari"]:
         for v in h["kunjungan"]:
-            assert v["alasan"] and v["jam_dasar"] in ("dataset", "web", "estimate")
+            assert v["alasan"] and v["jam_dasar"] in ("gmaps", "web", "dataset")
             assert v["jam_buka"][0] <= v["mulai"] and v["selesai"] <= v["jam_buka"][1]
     assert not any("perkiraan" in w for w in r["peringatan"])  # semua jam buka diperlakukan sebagai pasti
     teks = cetak_rencana(r)
-    assert "RINGKASAN" in teks and "Wayang Museum" in teks
+    assert "RINGKASAN" in teks and "Museum Wayang" in teks  # nama tampil (name_id)
 
 
 def test_ui_web_api():
@@ -595,7 +624,7 @@ def test_ui_web_api():
     status, besar = app.susun({"titik_awal": "ID007", "ga": {"generasi": 5000}})
     assert status == 400 and not besar["ok"]
     data = app.data_awal()
-    assert len(data["destinasi"]) == 193 and all(d["jam"] for d in data["destinasi"])
+    assert len(data["destinasi"]) == 148 and all(d["jam"] for d in data["destinasi"])
     assert {t["kode"] for t in data["tag"]} == {t for d in data["destinasi"] for t in d["tags"]}
 
 
@@ -621,6 +650,47 @@ def test_optimum_kasus_contoh():
     _cek_layak(p, plan)
     with pytest.raises(ValueError):
         optimum_kecil(build_problem(contoh_dataset(), contoh_trip()))  # minimum 2 per hari: tidak didukung
+
+
+def test_tuning_ruang_konfigurasi():
+    import tuning
+
+    ks = tuning.acak_konfigurasi(60)
+    assert len(ks) == 60 and ks[0] == dict(id=0, **tuning.BAWAAN)
+    tanpa_id = [tuple(sorted((a, b) for a, b in k.items() if a != "id")) for k in ks]
+    assert len(set(tanpa_id)) == 60  # tidak ada konfigurasi kembar
+    for k in ks[1:]:
+        assert k["populasi"] in tuning.POPULASI and 0.5 <= k["pc"] <= 1 and 0.01 <= k["pm"] <= 0.2
+        assert 0 <= k["elit"] <= 5 and 2 <= k["turnamen"] <= 7 and 0.5 <= k["variasi"] <= 0.9
+        cfg = tuning.ke_ga(k, 101)
+        validate_config(cfg)
+        # anggaran dekode sama untuk semua konfigurasi: generasi = 20.000 / populasi
+        assert cfg.generations == tuning.ANGGARAN_DEKODE // k["populasi"]
+        assert tuning.ANGGARAN_DEKODE - k["populasi"] < cfg.generations * cfg.pop_size <= tuning.ANGGARAN_DEKODE
+    assert list(tuning.BENIH_TUNING) == [101, 102, 103, 104, 105]  # terpisah dari benih evaluasi 1-30
+
+
+def test_tuning_memilih_median_per_skenario():
+    import tuning
+
+    ks = [dict(id=0, **tuning.BAWAAN), dict(id=1, **tuning.BAWAAN)]
+    baris = []
+    for s, (v0, v1) in {"a": ([5, 5, 5], [6, 6, 6]), "b": ([1, 1, 1], [0.9, 0.9, 0.9])}.items():
+        baris += [dict(konfigurasi=0, skenario=s, V=v) for v in v0] + [dict(konfigurasi=1, skenario=s, V=v) for v in v1]
+    hasil = tuning.ringkas(ks, baris)
+    # rata-rata median: konfigurasi 1 = (6 + 0,9) / 2 = 3,45 > konfigurasi 0 = (5 + 1) / 2 = 3
+    assert [r["id"] for r in hasil] == [1, 0] and hasil[0]["median_V"] == pytest.approx(3.45)
+    assert hasil[0]["median_a"] == 6 and hasil[0]["peringkat"] == 1
+
+
+def test_eksperimen_ga_tuned(real):
+    import eksperimen
+
+    p = build_problem(real, _trip_nyata(real, days=1, hours=None, budget=500_000))
+    tuned = dict(populasi=10, pc=0.9, pm=0.05, elit=1, turnamen=3, variasi=0.5)
+    hasil = eksperimen.jalankan(p, 1, 4, 10, tuned)
+    assert {"ga", "ga_tanpa_ls", "acak", "dekoder", "ga_tuned"} <= set(hasil)  # rakus dihitung sekali di luar
+    assert hasil["ga_tuned"]["V"] >= 0
 
 
 def test_optimum_tidak_kalah_dari_ga(real):

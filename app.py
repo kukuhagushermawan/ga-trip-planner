@@ -9,7 +9,7 @@ Deploy (Render, Railway, Docker, dll.):
   HOST bisa diisi untuk mengganti alamat dengar.
 
 Endpoint:
-  GET  /               halaman (web/index.html, web/style.css, web/app.js)
+  GET  /               halaman (web/index.html, style.css, app.js, logo.png, favicon.png)
   GET  /health         cek hidup untuk platform deploy
   GET  /api/data       daftar kandidat destinasi, tag, moda, dan nilai bawaan form
   POST /api/rencana    kamus masukan (lihat ga/masukan.py) -> rencana (ga/keluaran.py),
@@ -39,6 +39,8 @@ STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/logo.png": ("logo.png", "image/png"),
+    "/favicon.png": ("favicon.png", "image/png"),
 }
 BATAS_BODY = 64 * 1024
 BATAS_GA = {"populasi": 300, "generasi": 500}  # menjaga satu permintaan tetap selesai dalam hitungan detik
@@ -47,8 +49,8 @@ DATASET = load_dataset()
 
 
 def judul(teks):
-    """'seni dan budaya' -> 'Seni dan Budaya' (kata sambung tetap huruf kecil)."""
-    return " ".join(k if k == "dan" else k.capitalize() for k in teks.split())
+    """'seni dan budaya' -> 'Seni dan budaya' (huruf besar hanya di awal, seperti label di desain UI)."""
+    return teks[:1].upper() + teks[1:]
 
 
 def data_awal():
@@ -57,7 +59,7 @@ def data_awal():
     return {
         "destinasi": [
             {
-                "id": d.id, "nama": d.name, "tags": list(d.tags), "lat": d.lat, "lng": d.lng,
+                "id": d.id, "nama": d.nama, "nama_asli": d.name, "tags": list(d.tags), "lat": d.lat, "lng": d.lng,
                 "tiket": d.ticket, "durasi": round(d.visit_hours * 60), "foto": d.photo, "foto_kredit": d.photo_credit,
                 "jam": list(d.opening) if d.opening else None,
                 "jam_dasar": d.opening_basis, "jam_sumber": d.opening_source,

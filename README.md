@@ -4,8 +4,7 @@ Perencana rute wisata Jakarta multi-hari dengan Algoritma Genetika (GA). Penggun
 rombongan, kendaraan, dan minat; sistem menyusun rute harian yang paling sesuai minat tanpa melanggar jam buka,
 jam selesai, dan anggaran. Tersedia sebagai halaman web (dengan peta dan foto destinasi) dan sebagai perintah terminal.
 
-Proyek mata kuliah Algoritma Genetika, Universitas Gadjah Mada. Implementasi mengikuti dokumen
-**"Rancangan Sistem Perencana Wisata Jakarta (GA, Team OP)"**.
+Proyek mata kuliah Algoritma Genetika, Universitas Gadjah Mada.
 
 ## Daftar isi
 
@@ -16,6 +15,7 @@ Proyek mata kuliah Algoritma Genetika, Universitas Gadjah Mada. Implementasi men
 - [Data](#data)
 - [Terminal](#terminal)
 - [Evaluasi](#evaluasi)
+- [Hyperparameter tuning](#hyperparameter-tuning)
 - [Struktur folder](#struktur-folder)
 - [Uji](#uji)
 - [Lisensi dan rujukan](#lisensi-dan-rujukan)
@@ -30,7 +30,7 @@ python app.py                     # halaman web di http://127.0.0.1:8000
 python -m pytest                  # uji unit
 ```
 
-Halaman memuat peta [Leaflet](https://leafletjs.com), ubin OpenStreetMap, huruf Plus Jakarta Sans, dan foto destinasi
+Halaman memuat peta [Leaflet](https://leafletjs.com), ubin OpenStreetMap, huruf Outfit dan Plus Jakarta Sans, dan foto destinasi
 dari internet. Tanpa internet, rencana tetap bisa disusun, tetapi peta dan foto tidak tampil.
 
 ## Deploy
@@ -47,16 +47,18 @@ Satu pencarian memakai CPU beberapa detik. Batas atas parameter GA lewat API dij
 
 ## Halaman web
 
+Satu halaman dengan dua tampilan. Menu atas: *Rencana*, *Jadwal*, *Daftar tempat*, *Cara pakai*.
+
 | Bagian | Isi |
 |---|---|
-| Atur Perjalananmu | Enam bagian, sesuai tabel *Input pengguna* di rancangan: (1) lokasi awal, dengan pilihan populer Monas, Kota Tua, Ancol, TMII, dan opsi *Sekalian kunjungi tempat ini*, (2) jumlah hari, hari mulai, jam mulai dan selesai (bisa berbeda setiap hari), serta jumlah tempat paling sedikit dan paling banyak per hari, (3) jumlah dewasa, anak-anak, dan total anggaran, (4) transportasi, (5) preferensi tempat 0–1 per kategori, (6) destinasi wajib dikunjungi dan tempat yang dilewati. Isian yang keliru langsung ditandai sebelum dikirim |
-| Jadwal Perjalananmu | Sesuai tabel *Keluaran*: Ringkasan Perjalanan (estimasi biaya dan sisa anggaran, total jarak, perkiraan waktu tempuh, jumlah destinasi per hari, nilai minat), catatan, Detail Jadwal Harian (jam berangkat, tiba, mulai, selesai, kembali; foto, kategori, tiket, parkir, skor minat, jam buka, dan alasan tiap destinasi; waktu, jarak, dan biaya tiap ruas), serta peta Rute Perjalanan. Tombol *Lihat Rute*, *Buat Ulang Jadwal* (susunan alternatif), dan *Simpan Jadwal* (cetak atau PDF). *Kunci destinasi ini* lalu *Buat Ulang Jadwal* menjalankan fitur simpan sebagian |
-| Cari Inspirasi Tempat | Galeri foto 193 destinasi (12 tampil dulu, tombol *Lihat Semua 193 Destinasi*), bisa disaring per kategori dan dicari; tombol *Mulai dari sini*, *Wajib dikunjungi*, *Lewati* langsung mengisi form |
+| Rencana | Kartu *Atur perjalananmu* dengan enam baris: (1) tempat berangkat, dengan pilihan cepat Monas, Kota Tua, Ancol, *Pilih di peta*, dan opsi *Sekalian kunjungi tempat ini*; (2) berapa hari, mulai hari, jam mulai dan selesai, plus tautan *Atur jam tiap hari dan jumlah tempat* untuk jam berbeda per hari serta jumlah tempat paling sedikit dan paling banyak per hari; (3) dewasa, anak-anak, anggaran total; (4) taksi, mobil, atau motor beserta tarif per km; (5) minat 0–1 per kategori; (6) tempat yang harus dikunjungi dan yang ingin dilewati. Isian yang keliru ditandai sebelum dikirim, dan alasan pra-cek tampil di atas tombol *Buat jadwal* |
+| Cari inspirasi tempat | Kartu foto semua kandidat (8 tampil dulu), bisa disaring per kategori dan dicari. Klik kartu untuk melihat tiket, lama kunjungan, jam buka seminggu, sumber jam buka, dan tombol *Berangkat dari sini*, *Harus dikunjungi*, *Lewati* |
+| Cara pakai | Empat langkah singkat cara memakai halaman |
+| Jadwal (*Hasil Rekomendasi*) | Ringkasan: jumlah tempat, lama perjalanan, jarak total, biaya, sisa anggaran. Tab per hari berisi tabel Waktu, Tempat, Lama, Tiket, Perjalanan ke sini; tiap tempat punya foto, jam buka, skor minat, alasan, parkir, dan catatan jika tiba sebelum buka. Baris *Berangkat dari* dan *Kembali ke*, lalu total per hari. Kartu *Rute hari N* (peta Leaflet) dan *Sudah cocok?* dengan *Simpan jadwal (PDF)*, *Ubah isian*, *Buat jadwal lain*. *Kunci tempat ini* lalu *Buat jadwal lain* menjalankan fitur simpan sebagian. *Detail perhitungan* berisi grafik konvergensi dan F |
 
-Navigasi atas berbahasa Inggris (*Plan Trip*, *Your Plan*, *Destinations*); isi halaman berbahasa Indonesia sehari-hari.
-Jika pra-cek gagal, halaman menjelaskan kenapa dan apa yang bisa dicoba. Parameter GA (populasi, generasi,
-seed, dan lainnya) tidak ditampilkan karena di rancangan termasuk *parameter pengembang*; nilainya ada di
-`ga/algoritma.py` dan `ga/konfigurasi.py`.
+Tampilan mengikuti desain UI tim di Figma (latar biru, kartu kertas dengan sudut terlipat, tombol utama oranye); logo ada di
+`web/logo.png`. Parameter GA (populasi, generasi, seed, dan lainnya) tidak ditampilkan karena termasuk *parameter
+pengembang*; nilainya ada di `ga/algoritma.py` dan `ga/konfigurasi.py`.
 
 API yang dipakai halaman: `GET /api/data` (kandidat, jenis tempat, moda, nilai bawaan) dan `POST /api/rencana`
 (kamus masukan, lihat `ga/masukan.py`). Terminal dan web memakai kamus masukan dan modul keluaran yang sama.
@@ -90,32 +92,46 @@ taksi online Rp5.000/km (4 orang per kendaraan, tanpa parkir); mobil pribadi ben
 ## Data
 
 Semua data ada di `data/`: `jsonAttraction.txt` (201 destinasi), `distanceMatrix.csv` (jarak, meter), dan
-`durationMatrix.csv` (waktu tempuh, detik). Delapan destinasi dikecualikan karena salah geokode atau tanpa rute,
-sehingga tersisa 193 kandidat.
+`durationMatrix.csv` (waktu tempuh, detik). Semua tempat dicek ulang di Google Maps pada 1 Desember 2026.
+53 destinasi dikecualikan (daftar dan alasannya di `DIKECUALIKAN`, `ga/data.py`), sehingga tersisa **148 kandidat**:
 
-**Titik awal** dipilih dari 193 kandidat itu, karena jarak dan waktu tempuh hanya tersedia antar tempat di dataset.
+| Alasan dikecualikan | Jumlah |
+|---|---|
+| salah geokode (jarak > 100 km ke hampir semua tempat) atau tanpa rute | 8 |
+| tutup permanen menurut Google Maps | 8 |
+| tutup sementara menurut Google Maps | 5 |
+| tidak lagi terdaftar di Google Maps | 8 |
+| jam buka tidak tercantum di Google Maps maupun sumber resmi | 23 |
+| toko ikan hias tanpa foto tempat yang bisa ditampilkan | 1 |
+
+**Titik awal** dipilih dari 148 kandidat itu, karena jarak dan waktu tempuh hanya tersedia antar tempat di dataset.
 Titik awal tidak dihitung sebagai kunjungan, kecuali opsi *ikut dikunjungi* dinyalakan.
 
-**Jam buka.** Semua destinasi punya field `opening_hours` dengan format periode Google Places. Asalnya dicatat di
-`opening_hours.source`:
+**Nama tampil.** Field `name_id` berisi nama berbahasa Indonesia sesuai Google Maps (mis. *Museum Nasional*,
+*Museum Sejarah Jakarta*); nama asli dataset tetap di `name` dan tetap bisa dipakai di terminal.
 
-| `source` | Jumlah | Arti |
-|---|---|---|
-| `dataset` | 100 | asli dari dataset (Google Places, Mei–Juni 2020) |
-| `web` | 36 | diisi tim November 2026 dari sumber daring untuk tempat itu; URL di `source_note` |
-| `estimate` | 65 | diisi tim dengan jam umum jenis tempatnya |
-
-Sistem memperlakukan semua jam buka sebagai jam yang pasti; asalnya tetap dicatat di data supaya bisa ditelusuri.
-
-**Foto.** Setiap destinasi punya field `photo` = `{"url", "source", "credit", "page"}`:
+**Jam buka.** Field `opening_hours` memakai format periode Google Places. Asalnya dicatat di `opening_hours.source`
+dan `source_note` (nama tempat di Google Maps atau URL sumber). Tidak ada lagi jam perkiraan:
 
 | `source` | Kandidat | Arti |
 |---|---|---|
-| `dataset` | 99 | tautan `pictureSource` asli yang masih bisa dimuat; `credit` = nama situs |
-| `wikimedia` | 42 | tautan asli mati, diganti foto Wikimedia Commons berlisensi bebas dari tempat yang sama |
-| `none` | 52 | belum ada foto yang cocok; halaman menampilkan gambar cadangan |
+| `gmaps` | 128 | jam mingguan di Google Maps saat dicek (Desember 2026) |
+| `web` | 11 | Google Maps tidak mencantumkan jam; diambil dari artikel atau situs resmi tempat itu (URL di `source_note`) |
+| `dataset` | 9 | Google Maps kini tidak mencantumkan jam; tempatnya masih terdaftar, jam dari dataset asli (Google Places 2020) |
 
-Foto tidak disimpan di repositori; peramban memuatnya dari sumbernya dan kreditnya ditulis di bawah setiap foto.
+Jika satu hari punya dua sesi (mis. 08.00–12.00 dan 13.00–15.30), sistem memakai sesi terpanjang.
+
+**Foto.** Setiap kandidat punya foto (`photo` = `{"url", "source", "credit", "page"}`), dan semuanya sudah dicek
+tampil di peramban:
+
+| `source` | Kandidat | Arti |
+|---|---|---|
+| `dataset` | 79 | tautan `pictureSource` asli yang masih bisa dimuat; `credit` = nama situs |
+| `wikimedia` | 36 | foto Wikimedia Commons berlisensi bebas dari tempat yang sama |
+| `web` | 22 | foto dari situs resmi, pemerintah, atau media; `page` = halaman sumbernya |
+| `arsip` | 11 | tautan `pictureSource` asli yang sudah mati, dimuat dari salinan Internet Archive |
+
+Foto tidak disimpan di repositori; peramban memuatnya dari sumbernya dan kreditnya ditulis di detail tiap tempat.
 Satu perbaikan data: lama kunjungan Monumen Patung Dirgantara bernilai 0 jam di dataset asli, diubah menjadi 0,2 jam.
 
 ## Terminal
@@ -152,20 +168,46 @@ python eksperimen.py --variasi 0.5,0.7,0.9 --scenario longgar-3hari   # sensitiv
 python eksperimen.py --optimum           # acuan optimum: 15 destinasi terdekat Monas, 2 hari
 ```
 
-Pembanding: GA tanpa pencarian lokal, pencarian acak (20.000 kromosom), rakus (*greedy*), dan dekoder tanpa evolusi.
-Semua memakai dekoder yang sama. Hasil dilaporkan sebagai median dan IQR dengan uji Wilcoxon berpasangan dan uji
-Friedman (ditulis dengan pustaka standar). Acuan optimum memakai penelusuran lengkap dengan pemangkasan dan
-melaporkan selisih (V optimum − V GA) / V optimum; hasilnya hanya berlaku untuk instans kecil.
+Pembanding: GA tanpa pencarian lokal, pencarian acak (20.000 kromosom), rakus (*greedy*), dekoder tanpa evolusi, dan
+`ga_tuned` (konfigurasi terbaik hasil tuning, jika `hasil_tuning_terbaik.json` ada). Semua memakai dekoder dan anggaran
+dekode yang sama. Hasil dilaporkan sebagai median dan IQR dengan uji Wilcoxon berpasangan (GA vs tiap pembanding,
+ditambah *default vs tuned*) dan uji Friedman (ditulis dengan pustaka standar). Acuan optimum memakai penelusuran
+lengkap dengan pemangkasan dan melaporkan selisih (V optimum − V GA) / V optimum; hasilnya hanya berlaku untuk
+instans kecil.
+
+## Hyperparameter tuning
+
+```bash
+python tuning.py                  # 60 konfigurasi x 3 skenario x 5 benih = 900 jalan, paralel di semua inti CPU
+python tuning.py --ringkas-saja   # meringkas ulang hasil_tuning.csv tanpa menjalankan GA lagi
+```
+
+- Skenario tuning terpisah dari skenario evaluasi (Kota Tua 2 hari, TMII 1 hari dengan anak, Ancol 3 hari naik motor),
+  dengan benih 101–105. Evaluasi tetap memakai benih 1–30.
+- *Random search* 60 konfigurasi (konfigurasi ke-0 = nilai bawaan). Yang diacak: populasi
+  (20–200), peluang crossover (0,5–1), peluang mutasi (0,01–0,2), jumlah elit (0–5), ukuran turnamen (2–7), dan
+  faktor variasi (0,5–0,9).
+- Generasi = 20.000 dekode ÷ populasi, supaya setiap konfigurasi mendapat anggaran yang sama.
+- V setiap rencana dinilai ulang dengan faktor variasi acuan 0,7, supaya konfigurasi dengan faktor variasi besar tidak
+  otomatis tampak lebih baik.
+- Konfigurasi terbaik dipilih dari median V. Median dihitung per skenario, lalu dirata-rata.
+
+Keluaran untuk tabel laporan: `hasil_tuning.csv` (900 jalan), `hasil_tuning_ringkas.csv` (60 konfigurasi, urut dari
+terbaik), dan `hasil_tuning_terbaik.json` (dibaca `eksperimen.py` untuk metode `ga_tuned`).
+
+Hasil saat ini: konfigurasi terbaik populasi 150, generasi 133, crossover 0,97, mutasi 0,026, elit 1, turnamen 3,
+faktor variasi 0,55 (rata-rata median V 4,961). Konfigurasi bawaan ada di peringkat 19 dengan 4,901.
 
 ## Struktur folder
 
 ```
 app.py                 server web (http.server bawaan Python)
 main.py                versi terminal
-eksperimen.py          evaluasi: 30 benih, median/IQR, Wilcoxon, Friedman, acuan optimum
+eksperimen.py          evaluasi: 30 benih, median/IQR, Wilcoxon, Friedman, acuan optimum, default vs tuned
+tuning.py              hyperparameter tuning: random search 60 konfigurasi, benih 101-105
 ga/
   konfigurasi.py       parameter pengembang: moda, tarif, faktor variasi, batas teknis, nama jenis tempat
-  data.py              0. baca data, jam buka, foto, 8 destinasi dikecualikan
+  data.py              0. baca data, jam buka, foto, nama tampil, 53 destinasi dikecualikan
   masukan.py           1. kamus masukan (web dan terminal) -> TripInput dan GAConfig
   kapasitas.py         1-5. validasi, pra-cek 1-8, saring kandidat, tabel waktu/biaya, kapasitas M_d
   kromosom.py          6a. kromosom hari x slot, populasi awal
@@ -178,24 +220,26 @@ web/
   index.html           struktur halaman
   style.css            tampilan
   app.js               form, galeri, jadwal, peta, simpan sebagian
+  logo.png, favicon.png  logo Jakarta Trip Planner
 data/                  destinasi, matriks jarak dan waktu tempuh
-tests/test_ga.py       uji sesuai tabel "Uji perangkat lunak" di rancangan
+tests/test_ga.py       uji unit
 Procfile               perintah menjalankan server saat deploy
+hasil_tuning*.csv/json  hasil hyperparameter tuning untuk tabel laporan
 ```
 
 ## Uji
 
-`python -m pytest` menjalankan uji untuk: kasus contoh dokumen (F sebelum dan sesudah pencarian lokal, varian kunjungi
+`python -m pytest` menjalankan uji untuk: kasus contoh (F sebelum dan sesudah pencarian lokal, varian kunjungi
 titik awal), pra-cek 1–8, tiap aturan penyaringan, urutan fitness, moda untuk 1–5 orang dan tiket anak, aturan jam
 buka, foto, kapasitas dan kelayakan pada 10.000 kromosom acak, operator, keterulangan, simpan sebagian, kamus masukan,
-keluaran rencana, API web, perintah terminal, dan acuan optimum.
+keluaran rencana, API web, perintah terminal, acuan optimum, faktor variasi, tuning, dan metode `ga_tuned`.
 
 ## Lisensi dan rujukan
 
 Dataset dari [GA-pairwise-recommender-system](https://github.com/nnqomariyah/GA-pairwise-recommender-system)
-(Halim, Qomariyah & Kazakov), berlisensi GPL-3.0, ditambah jam buka dan foto oleh tim. Karena itu proyek ini juga
+(Halim, Qomariyah & Kazakov), berlisensi GPL-3.0, ditambah jam buka, foto, dan nama tampil oleh tim. Karena itu proyek ini juga
 berlisensi [GPL-3.0](LICENSE). Data tiket dan lama kunjungan berasal dari 2020, jadi bisa sudah berubah. Foto
-Wikimedia Commons mengikuti lisensi masing-masing (tertera di `photo.credit`).
+mengikuti lisensi atau hak cipta pemiliknya masing-masing (tertera di `photo.credit` dan `photo.page`).
 
 Qomariyah, N. N., & Kazakov, D. (2021). A genetic-based pairwise trip planner recommender system.
 *Journal of Big Data, 8*, 77. https://doi.org/10.1186/s40537-021-00470-6

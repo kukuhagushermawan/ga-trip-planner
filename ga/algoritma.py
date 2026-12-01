@@ -10,7 +10,7 @@ LANGKAH 6 - SATU RUN GA
 """
 import random
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .fitness import decode
 from .kromosom import clone, random_chromosome
@@ -28,6 +28,7 @@ class GAConfig:
     stagnation_limit: int = 100
     seed: int = 42
     local_search: bool = True
+    faktor_variasi: float = None  # None = memakai faktor bawaan Problem (0,7); diisi saat tuning
 
 
 def validate_config(c):
@@ -44,6 +45,8 @@ def validate_config(c):
         errors.append("jumlah elit 0 sampai populasi - 1")
     if c.tournament_k < 2:
         errors.append("ukuran turnamen minimal 2")
+    if c.faktor_variasi is not None and not 0 < c.faktor_variasi <= 1:
+        errors.append("faktor variasi harus di antara 0 dan 1")
     if c.stagnation_limit < 1:
         errors.append("batas stagnasi minimal 1")
     if errors:
@@ -90,6 +93,8 @@ def run_ga(problem, config=None, on_generation=None):
     """Satu run GA. on_generation(generasi, fitness_terbaik) dipanggil tiap generasi (opsional)."""
     cfg = config or GAConfig()
     validate_config(cfg)
+    if cfg.faktor_variasi is not None:
+        problem = replace(problem, faktor_variasi=cfg.faktor_variasi)
     rng = random.Random(cfg.seed)
     ev = Evaluator(problem)
     t0 = time.perf_counter()

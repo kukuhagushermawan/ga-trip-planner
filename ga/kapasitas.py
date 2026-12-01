@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass, field
 
 from .data import DIKECUALIKAN
-from .konfigurasi import BATAS_TEKNIS_SLOT, HARI, MODA
+from .konfigurasi import BATAS_TEKNIS_SLOT, FAKTOR_VARIASI, HARI, MODA
 
 
 @dataclass
@@ -85,6 +85,7 @@ class Problem:
     skipped_days: list = field(default_factory=list)
     tech_cut_days: list = field(default_factory=list)
     removed: dict = field(default_factory=dict)  # indeks dataset -> alasan dibuang (semua hari)
+    faktor_variasi: float = FAKTOR_VARIASI  # f_i = faktor^(peringkat - 1) dalam kelompok tag utama
 
     @property
     def n(self):
@@ -136,7 +137,7 @@ def validate_input(trip, dataset):
             if not 0 <= i < n:
                 e.append(f"salah satu tempat {nama} tidak ditemukan")
             elif nama == "wajib" and dataset.destinasi[i].name in DIKECUALIKAN:
-                e.append(f"{dataset.destinasi[i].name} tidak bisa dipilih karena lokasinya di data tidak valid")
+                e.append(f"{dataset.destinasi[i].nama} tidak bisa dipilih karena lokasinya di data tidak valid")
     for i, d in trip.locked:
         if not 1 <= d <= trip.days:
             e.append("ada tempat yang dikunci di luar jumlah hari")
@@ -203,13 +204,13 @@ def build_problem(dataset, trip):
 
     # ---- Langkah 2: pra-cek 1-3
     if not trip.visit_start and s in mandatory:
-        raise PrecheckError(1, f"{dest[s].name} adalah lokasi awal, jadi belum dihitung sebagai destinasi",
+        raise PrecheckError(1, f"{dest[s].nama} adalah lokasi awal, jadi belum dihitung sebagai destinasi",
                             "centang 'Sekalian kunjungi tempat ini' di bagian lokasi awal, "
                             "atau hapus dari daftar wajib dikunjungi")
     if trip.visit_start and s in avoid:
-        raise PrecheckError(1, f"{dest[s].name} ingin dikunjungi, tapi juga ada di daftar tempat yang dilewati",
+        raise PrecheckError(1, f"{dest[s].nama} ingin dikunjungi, tapi juga ada di daftar tempat yang dilewati",
                             "hapus dari daftar yang dilewati, atau hilangkan centang 'Sekalian kunjungi tempat ini'")
-    both = [dest[i].name for i in mandatory if i in avoid]
+    both = [dest[i].nama for i in mandatory if i in avoid]
     if both:
         raise PrecheckError(2, f"{', '.join(both)} ada di daftar wajib sekaligus di daftar yang dilewati",
                             "pilih salah satu saja")
@@ -272,14 +273,14 @@ def build_problem(dataset, trip):
     # Pra-cek 4: wajib lolos penyaringan
     for i in mandatory:
         if i not in reasons:
-            raise PrecheckError(4, f"{dest[i].name} adalah lokasi awal, jadi belum dihitung sebagai destinasi",
+            raise PrecheckError(4, f"{dest[i].nama} adalah lokasi awal, jadi belum dihitung sebagai destinasi",
                                 "centang 'Sekalian kunjungi tempat ini', atau hapus dari daftar wajib dikunjungi")
         if not any(i in C_ds[d] for d in range(D)):
-            raise PrecheckError(4, f"{dest[i].name} tidak bisa masuk rencana: {reasons[i][0]}",
+            raise PrecheckError(4, f"{dest[i].nama} tidak bisa masuk rencana: {reasons[i][0]}",
                                 "coba ubah hari, jam, atau anggaran, atau hapus dari daftar wajib dikunjungi")
     for i, d in trip.locked:
         if i not in C_ds[d - 1]:
-            raise PrecheckError(4, f"{dest[i].name} tidak bisa dikunci di hari {d}: {reasons[i][d - 1]}",
+            raise PrecheckError(4, f"{dest[i].nama} tidak bisa dikunci di hari {d}: {reasons[i][d - 1]}",
                                 "kunci di hari lain, atau lepas kuncinya")
 
     nodes = sorted(set().union(*C_ds))

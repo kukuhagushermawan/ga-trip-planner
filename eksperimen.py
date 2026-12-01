@@ -13,19 +13,26 @@ pada V per skenario), dan uji Friedman (semua metode pada banyak skenario). Hany
 
 Metode "ga_tanpa_ls" diambil dari run GA yang sama sebelum pencarian lokal (benih sama, sehingga
 identik dengan menjalankan GA dengan local_search=False). Pembanding acak memakai jumlah dekode
-yang sama dengan GA (pop x gens). Rakus deterministik, jadi satu jalan cukup dan diulang nilainya.
+yang sama dengan GA (pop x gens = 20.000). Rakus deterministik, jadi satu jalan cukup dan diulang nilainya.
+
+Metode "ga_tuned" memakai konfigurasi terbaik dari tuning.py (hasil_tuning_terbaik.json) dengan anggaran
+dekode yang sama: generasi = 20.000 / populasi. V-nya dinilai dengan faktor variasi yang sama dengan metode
+lain, lalu dibandingkan dengan GA bawaan lewat uji Wilcoxon berpasangan.
 """
 import argparse
 import csv
+import json
+import os
 import math
 import statistics
 import time
+from dataclasses import replace
 
-import ga.fitness as fitness_mod
 from ga.algoritma import GAConfig, run_ga
 from ga.data import cari_destinasi, load_dataset
 from ga.kapasitas import TripInput, build_problem
 from ga.data import DIKECUALIKAN
+from ga.fitness import nilai_minat
 from ga.pembanding import dataset_bagian, decoder_only, greedy, optimum_kecil, random_search
 
 MINAT = {"museum": 1, "history": 0.5}
@@ -52,7 +59,12 @@ def baris(plan, detik, gen=None):
                 detik=round(detik, 3), gen_terbaik=gen)
 
 
-def jalankan(problem, seed, gens, pop):
+def v_ulang(problem, plan):
+    """V rencana dinilai dengan faktor variasi milik problem (dipakai untuk ga_tuned yang faktornya lain)."""
+    return round(nilai_minat(problem, [v.node for d in plan.days for v in d.visits]), 9)
+
+
+def jalankan(problem, seed, gens, pop, tuned=None):
     out = {}
     t = time.perf_counter()
     r = run_ga(problem, GAConfig(pop_size=pop, generations=gens, seed=seed))
@@ -64,6 +76,13 @@ def jalankan(problem, seed, gens, pop):
     t = time.perf_counter()
     _, p = decoder_only(problem, pop_size=pop, seed=seed)
     out["dekoder"] = baris(p, time.perf_counter() - t)
+    if tuned:
+        t = time.perf_counter()
+        cfg = GAConfig(pop_size=tuned["populasi"], generations=pop * gens // tuned["populasi"],
+                       crossover_rate=tuned["pc"], mutation_rate=tuned["pm"], elite=tuned["elit"],
+                       tournament_k=tuned["turnamen"], faktor_variasi=tuned["variasi"], seed=seed)
+        r = run_ga(problem, cfg)
+        out["ga_tuned"] = dict(baris(r.plan, time.perf_counter() - t, r.best_generation), V=v_ulang(problem, r.plan))
     return out
 
 
@@ -216,6 +235,7 @@ def main():
     ap.add_argument("--out", default="hasil_eksperimen.csv")
     ap.add_argument("--optimum", action="store_true", help="hanya jalankan acuan optimum pada instans kecil")
     ap.add_argument("--n-kecil", type=int, default=15, help="jumlah destinasi instans kecil")
+    ap.add_argument("--tuned", default="hasil_tuning_terbaik.json", help="konfigurasi terbaik dari tuning.py")
     a = ap.parse_args()
     if a.optimum:
         return acuan_optimum(a.runs, a.gens, a.pop, a.n_kecil)
@@ -224,16 +244,24 @@ def main():
     semua = skenario(ds)
     pilih = a.scenario or list(semua)
     metode = ["ga", "ga_tanpa_ls", "acak", "rakus", "dekoder"]
+    tuned = None
+    if os.path.exists(a.tuned):
+        with open(a.tuned, encoding="utf-8") as f:
+            tuned = json.load(f)
+        metode.append("ga_tuned")
+        print(f"ga_tuned: populasi {tuned['populasi']}, pc {tuned['pc']}, pm {tuned['pm']}, elit {tuned['elit']}, "
+              f"turnamen {tuned['turnamen']}, variasi {tuned['variasi']}")
+    else:
+        print(f"{a.tuned} belum ada; jalankan python tuning.py dulu untuk menambah metode ga_tuned.")
     rows, ringkas = [], {}
     for fv in [float(x) for x in a.variasi.split(",")]:
-        fitness_mod.FAKTOR_VARIASI = fv
         for nama in pilih:
-            problem = build_problem(ds, semua[nama])
+            problem = replace(build_problem(ds, semua[nama]), faktor_variasi=fv)
             t = time.perf_counter()
             _, gp = greedy(problem)
             rakus = baris(gp, time.perf_counter() - t)
             for seed in range(1, a.runs + 1):
-                hasil = jalankan(problem, seed, a.gens, a.pop)
+                hasil = jalankan(problem, seed, a.gens, a.pop, tuned)
                 hasil["rakus"] = rakus
                 for m in metode:
                     rows.append(dict(variasi=fv, skenario=nama, metode=m, benih=seed, **hasil[m]))
@@ -260,6 +288,13 @@ def main():
         for m in metode[1:]:
             wp, p, n = wilcoxon([r["V"] for r in per["ga"]], [r["V"] for r in per[m]])
             print(f"  Wilcoxon GA vs {m:12s}: W+ = {wp:g}, n = {n}, p = {p:.4g}")
+        if tuned:
+            md = statistics.median(r["V"] for r in per["ga"])
+            mt = statistics.median(r["V"] for r in per["ga_tuned"])
+            wp, p, n = wilcoxon([r["V"] for r in per["ga_tuned"]], [r["V"] for r in per["ga"]])
+            arah = "tuned lebih baik" if mt > md else "bawaan lebih baik" if mt < md else "sama"
+            print(f"  Default vs tuned: median V {md:.3f} vs {mt:.3f} ({arah}), W+ = {wp:g}, n = {n}, p = {p:.4g}"
+                  + (" (signifikan)" if p < 0.05 else " (tidak signifikan)"))
 
     if len(ringkas) >= 2:
         blocks = [[statistics.median(r["V"] for r in per[m]) for m in metode] for per in ringkas.values()]

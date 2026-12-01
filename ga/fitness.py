@@ -14,7 +14,6 @@ Fitness dibandingkan berurutan (leksikografis), lebih besar lebih baik:
 """
 from dataclasses import dataclass, field
 
-from .konfigurasi import FAKTOR_VARIASI
 from .kromosom import node
 
 
@@ -106,8 +105,10 @@ def decode(problem, chrom):
     return evaluate_plan(problem, days, biaya)
 
 
-def nilai_minat(problem, nodes):
-    """V = sum minat_i x 0,7^(peringkat-1); peringkat dalam kelompok tag utama menurut minat menurun, seri -> ID."""
+def nilai_minat(problem, nodes, faktor=None):
+    """V = sum minat_i x faktor^(peringkat-1); peringkat dalam kelompok tag utama menurut minat menurun, seri -> ID.
+    faktor bawaan = problem.faktor_variasi (0,7); diisi lain untuk mengukur V dengan faktor acuan."""
+    faktor = problem.faktor_variasi if faktor is None else faktor
     groups = {}
     for i in nodes:
         tag = problem.main_tag[i]
@@ -117,7 +118,7 @@ def nilai_minat(problem, nodes):
     for anggota in groups.values():
         anggota.sort(key=lambda i: (-problem.interest[i], problem.nodes[i]))
         for rank, i in enumerate(anggota):
-            V += problem.interest[i] * FAKTOR_VARIASI**rank
+            V += problem.interest[i] * faktor**rank
     return round(V, 9)
 
 

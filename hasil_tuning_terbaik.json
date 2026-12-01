@@ -1,0 +1,13 @@
+{
+  "id": 23,
+  "populasi": 150,
+  "generasi": 133,
+  "pc": 0.97,
+  "pm": 0.026,
+  "elit": 1,
+  "turnamen": 3,
+  "variasi": 0.55,
+  "median_V": 4.9607,
+  "IQR_V": 0.0735,
+  "rata_V": 4.9133
+}

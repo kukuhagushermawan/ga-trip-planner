@@ -41,7 +41,7 @@ def alasan(problem, prev, i, d):
 
 def _tempat(problem, i):
     d = problem.dest(i)
-    return {"id": d.id, "nama": d.name, "tags": list(d.tags), "lat": d.lat, "lng": d.lng,
+    return {"id": d.id, "nama": d.nama, "tags": list(d.tags), "lat": d.lat, "lng": d.lng,
             "foto": d.photo, "foto_kredit": d.photo_credit}
 
 
@@ -124,7 +124,7 @@ def peringatan(problem, plan):
     warn = []
     hadir = {v.node for d in plan.days for v in d.visits}
     for i in sorted(p.mandatory - hadir):
-        warn.append(f"{p.dest(i).name} tidak bisa masuk karena waktu atau anggarannya tidak cukup.")
+        warn.append(f"{p.dest(i).nama} tidak bisa masuk karena waktu atau anggarannya tidak cukup.")
     for d, day in enumerate(plan.days):
         if d not in p.skipped_days and len(day.visits) < p.min_d[d]:
             warn.append(f"Hari {d + 1} cuma dapat {len(day.visits)} tempat, kurang dari minimum {p.min_d[d]} tempat.")
@@ -134,7 +134,7 @@ def peringatan(problem, plan):
         if len(plan.days[d].visits) >= p.M[d]:
             warn.append(f"Hari {d + 1} sudah penuh. Satu hari paling banyak {p.M[d]} tempat supaya tidak terlalu padat.")
     dikunjungi = [p.dest(i) for i in sorted(hadir, key=lambda i: p.nodes[i])]
-    tanpa = [d.name for d in dikunjungi if not d.punya_jam_buka]
+    tanpa = [d.nama for d in dikunjungi if not d.punya_jam_buka]
     if tanpa:
         warn.append("Jam buka tempat ini belum ada di data, jadi dianggap buka seharian: " + ", ".join(tanpa) + ".")
     if p.weights_default:

@@ -2,34 +2,22 @@
 /*
  * Jakarta Trip Planner - logika halaman
  *
- *   1. Muat /api/data (kandidat, tag, moda, nilai bawaan), isi form dan galeri destinasi.
- *   2. Kumpulkan form menjadi kamus masukan (bentuknya sama dengan ga/masukan.py).
- *   3. Kirim ke /api/rencana. Tampilkan rencana, atau alasan dan saran jika pra-cek gagal.
- *   4. Gambar rencana: ringkasan, jadwal per hari dengan foto, peta Leaflet, dan proses GA.
- *   5. Simpan sebagian: tempat yang disimpan dikirim sebagai "kunci", lalu GA mencari ulang sisanya.
+ *   1. Muat /api/data (kandidat, tag, moda, nilai bawaan), isi form dan galeri tempat.
+ *   2. Dua tampilan dalam satu halaman: #rencana (form + inspirasi + cara pakai) dan #jadwal (hasil).
+ *   3. Kumpulkan form menjadi kamus masukan (bentuknya sama dengan ga/masukan.py), kirim ke /api/rencana.
+ *   4. Gambar hasil: ringkasan, tabel per hari, peta rute hari terpilih, versi cetak, dan detail GA.
+ *   5. Simpan sebagian: tempat yang dikunci dikirim sebagai "kunci", lalu GA mencari ulang sisanya.
  *
- * Teks dari data selalu dimasukkan lewat textContent. innerHTML hanya dipakai untuk ikon SVG tetap.
+ * Teks dari data selalu dimasukkan lewat textContent, tidak lewat innerHTML.
  */
 
 // ===================================================================================== konstanta
 
-const WARNA_HARI = ["#d1495b", "#2e6fdb", "#2a9d6f", "#e09f3e", "#7b5ea7", "#1c8a99", "#c4577f"];
-const HARI_PENDEK = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-const PER_HALAMAN = 12;
-const TITIK_POPULER = [["ID007", "Monas"], ["ID133", "Kota Tua"], ["ID040", "Ancol"], ["ID119", "TMII"]];
-
-const IKON = {
-  home: '<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>',
-  museum: '<svg viewBox="0 0 24 24"><path d="M3 9l9-5 9 5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></svg>',
-  alam: '<svg viewBox="0 0 24 24"><path d="M12 3l6 9h-3l4 6H5l4-6H6z"/><path d="M12 18v3"/></svg>',
-  pantai: '<svg viewBox="0 0 24 24"><path d="M3 15c2 0 2-1.5 4.5-1.5S9.5 15 12 15s2-1.5 4.5-1.5S18.5 15 21 15M3 19c2 0 2-1.5 4.5-1.5S9.5 19 12 19s2-1.5 4.5-1.5S18.5 19 21 19"/><circle cx="16" cy="7" r="3"/></svg>',
-  hiburan: '<svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="6"/><path d="M12 4v12M6 10h12M8 21l4-5 4 5"/></svg>',
-  seni: '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></svg>',
-};
-const IKON_TAG = {
-  museum: "museum", history: "museum", outdoors: "alam", beach: "pantai",
-  "amusement-park": "hiburan", "kids-friendly": "hiburan", "art-and-culture": "seni", "local-favorite": "seni",
-};
+const PER_HALAMAN = 8;
+const TITIK_POPULER = [["ID007", "Monas"], ["ID133", "Kota Tua"], ["ID040", "Ancol"]];
+const FAVORIT = ["ID007", "ID133", "ID028", "ID040", "ID119", "ID102", "ID177", "ID127"]; // urutan awal galeri
+const HARI_URUT = [1, 2, 3, 4, 5, 6, 0]; // Senin dulu
+const NAMA_HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 const state = {
   data: null,
@@ -41,12 +29,13 @@ const state = {
   minat: {},
   moda: "taksi",
   rencana: null,
+  memuat: false,
   kunci: [], // [{id, hari}] urut menurut hari lalu urutan kunjungan
-  tab: 0, // 0 = semua hari, 1..D = hari tertentu
+  tab: 1,
   galeri: { tag: "", q: "", tampil: PER_HALAMAN },
 };
 
-const peta = { map: null, rute: null, kandidat: null, penanda: new Map(), batas: null };
+const peta = { rute: null, lapis: null, penanda: new Map(), awal: null, awalLapis: null };
 
 // ===================================================================================== utilitas
 
@@ -58,7 +47,6 @@ function el(tag, props = {}, ...children) {
     if (v === null || v === undefined || v === false) continue;
     if (k === "class") node.className = v;
     else if (k === "text") node.textContent = v;
-    else if (k === "icon") node.insertAdjacentHTML("afterbegin", IKON[v]);
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v === true ? "" : v);
   }
@@ -76,50 +64,79 @@ function svg(tag, attrs = {}) {
 }
 
 const pad = (n) => String(n).padStart(2, "0");
-const jam = (m) => `${pad(Math.floor(m / 60))}.${pad(m % 60)}`;
-const rp = (x) => "Rp" + Math.round(x).toLocaleString("id-ID");
+const jam = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
+const ribuan = (x) => Math.round(x).toLocaleString("id-ID");
+const rp = (x) => `Rp ${ribuan(x)}`;
 const km = (m) => (m / 1000).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " km";
 const angka = (x, d = 2) => Number(x).toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
-const kapital = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const labelTag = (t) => state.labelTag[t] || t;
-const warna = (ke) => WARNA_HARI[(ke - 1) % WARNA_HARI.length];
+const kategori = (tags) => tags.map((t, i) => (i ? labelTag(t).toLowerCase() : labelTag(t))).join(", ");
 
+/* 90 -> "90 menit", 120 -> "2 jam", 150 -> "2 jam 30 menit" */
 function lama(menit) {
-  if (menit < 60) return `${menit} menit`;
-  const j = Math.floor(menit / 60);
-  const m = menit % 60;
-  return m ? `${j} jam ${m} menit` : `${j} jam`;
+  if (menit % 60 === 0 && menit >= 60) return `${menit / 60} jam`;
+  if (menit < 120) return `${menit} menit`;
+  return `${Math.floor(menit / 60)} jam ${menit % 60} menit`;
 }
 
-function jamBuka(rentang) {
-  if (!rentang) return "tutup";
-  const [a, b] = rentang;
-  return a === 0 && b === 1440 ? "24 jam" : `${jam(a)}–${jam(b)}`;
+function rentang(r) {
+  if (!r) return "tutup";
+  return r[0] === 0 && r[1] === 1440 ? "24 jam" : `${jam(r[0])}–${r[1] === 1440 ? "24:00" : jam(r[1])}`;
 }
 
-/* Foto tempat. Jika URL kosong atau gagal dimuat, diganti bidang warna dengan ikon jenis tempatnya. */
+/* Jam buka seminggu, hari berurutan dengan jam sama digabung: "Selasa–Minggu 09:00–15:00, Senin tutup". */
+function jamMingguan(jamHari) {
+  if (!jamHari) return "Tidak tercatat";
+  const bagian = [];
+  for (const h of HARI_URUT) {
+    const teks = rentang(jamHari[h]);
+    const akhir = bagian.at(-1);
+    if (akhir && akhir.teks === teks) akhir.sampai = h;
+    else bagian.push({ dari: h, sampai: h, teks });
+  }
+  if (bagian.length === 1) return bagian[0].teks === "24 jam" ? "Buka 24 jam setiap hari" : `Setiap hari ${bagian[0].teks}`;
+  return bagian.map((b) => `${NAMA_HARI[b.dari]}${b.sampai !== b.dari ? "–" + NAMA_HARI[b.sampai] : ""} ${b.teks}`).join(", ");
+}
+
+/* Foto tempat. Jika gagal dimuat, diganti gambar datar supaya tata letak tetap rapi. */
 function foto(d, kelas = "") {
   const wadah = el("div", { class: `ph ${kelas}` });
-  const cadangan = () => {
-    wadah.classList.add("empty");
-    wadah.replaceChildren();
-    wadah.insertAdjacentHTML("afterbegin", IKON[IKON_TAG[d.tags[0]] || "museum"]);
-    wadah.append(el("span", { text: "Foto belum tersedia" }));
-  };
+  const cadangan = () => { wadah.classList.add("empty"); wadah.replaceChildren(); };
   if (!d.foto) {
     cadangan();
     return wadah;
   }
   wadah.append(el("img", {
-    src: d.foto, alt: d.nama, loading: "lazy", referrerpolicy: "no-referrer", decoding: "async",
+    src: d.foto, alt: "", loading: "lazy", referrerpolicy: "no-referrer", decoding: "async",
     onerror: cadangan,
-    // sebagian situs mengirim gambar pengganti kecil (mis. 120x90) untuk foto yang sudah dihapus
-    onload: (e) => { if (e.target.naturalWidth <= 120) cadangan(); },
+    onload: (e) => { if (e.target.naturalWidth <= 120) cadangan(); }, // gambar pengganti dari situs (foto dihapus)
   }));
   return wadah;
 }
 
-const kreditFoto = (d) => (d.foto ? `Foto: ${d.foto_kredit}` : "");
+// ===================================================================================== tampilan
+
+function arahkan() {
+  const tujuan = location.hash.slice(1) || "rencana";
+  const lihat = tujuan === "jadwal" ? "jadwal" : "rencana";
+  document.body.dataset.view = lihat;
+  $("#view-rencana").hidden = lihat !== "rencana";
+  $("#view-jadwal").hidden = lihat !== "jadwal";
+  for (const a of document.querySelectorAll("[data-nav]")) {
+    a.toggleAttribute("aria-current", a.dataset.nav === tujuan);
+    if (a.dataset.nav === tujuan) a.setAttribute("aria-current", "page");
+  }
+  if (lihat === "jadwal") {
+    $("#memuat").hidden = !state.memuat;
+    $("#kosong").hidden = state.memuat || Boolean(state.rencana);
+    $("#rencana").hidden = state.memuat || !state.rencana;
+    $("#ringkasan").hidden = state.memuat || !state.rencana;
+    if (peta.rute && state.rencana) setTimeout(() => { peta.rute.invalidateSize(); gambarRute(); }, 0);
+  }
+  const sasaran = tujuan === "daftar-tempat" || tujuan === "cara-pakai" ? document.getElementById(tujuan) : null;
+  if (sasaran) sasaran.scrollIntoView({ behavior: "smooth" });
+  else window.scrollTo({ top: 0 });
+}
 
 // ===================================================================================== form
 
@@ -127,60 +144,57 @@ function isiForm() {
   const d = state.data;
   const b = d.bawaan;
 
-  d.hari.forEach((h) => $("#hari-mulai").append(el("option", { value: h, text: kapital(h) })));
-  $("#hari-mulai").value = b.hari_mulai;
+  for (let i = 1; i <= 7; i++) $("#hari").append(el("option", { value: i, text: `${i} hari` }));
+  d.hari.forEach((h) => $("#hari-mulai").append(el("option", { value: h, text: h[0].toUpperCase() + h.slice(1) })));
   $("#hari").value = b.hari;
+  $("#hari-mulai").value = b.hari_mulai;
   $("#jam-mulai").value = b.jam[0];
   $("#jam-selesai").value = b.jam[1];
   $("#dewasa").value = b.dewasa;
   $("#anak").value = b.anak;
-  $("#anggaran").value = Number(b.anggaran).toLocaleString("id-ID");
+  $("#anggaran").value = ribuan(b.anggaran);
 
   for (const m of d.moda) {
-    const keterangan = m.kode === "taksi"
-      ? `${rp(m.per_km)} per km, kapasitas hingga ${m.kapasitas} orang.`
-      : `Perkiraan bensin ${rp(m.per_km)} per km, parkir ${rp(m.parkir)}, kapasitas ${m.kapasitas} orang.`;
+    const info = m.parkir ? `Bensin, parkir ${rp(m.parkir)} per tempat, ${m.kapasitas} orang per kendaraan`
+      : `Tarif per km, ${m.kapasitas} orang per mobil`;
     $("#moda").append(el("button", {
-      type: "button", class: "mode", role: "radio", "data-moda": m.kode, "aria-checked": "false",
+      type: "button", class: "mode", role: "radio", "data-moda": m.kode, "aria-checked": "false", title: info,
       onclick: () => pilihModa(m.kode),
-    }, el("span", {}, el("strong", { text: m.nama }), el("small", { text: keterangan })),
-    el("span", { class: "dot" })));
+    }, el("strong", { text: m.nama.split(" ")[0] }), el("small", { text: `Rp${ribuan(m.per_km)} per km` })));
   }
   pilihModa(b.moda);
 
   for (const t of d.tag) {
-    const nilai = el("output", { class: "value", text: "0" });
+    const nilai = el("output", { text: "0" });
     const geser = el("input", {
       type: "range", min: "0", max: "1", step: "0.1", value: "0", "aria-label": `Minat ${t.label}`,
       oninput: (e) => aturMinat(t.kode, Number(e.target.value), nilai, e.target),
     });
-    $("#minat").append(el("div", { class: "interest" },
-      el("span", { class: "name" }, t.label, el("span", { class: "count", text: `${t.jumlah} tempat` })),
-      geser, nilai));
+    $("#minat").append(el("div", { class: "interest" }, el("span", { class: "name", text: t.label }), geser, nilai));
   }
 
   buatPicker($('[data-picker="titik_awal"]'), (x) => aturTitikAwal(x.id), true);
-  $("#pilihan-cepat").replaceChildren(el("span", { text: "Pilihan populer:" }),
-    ...TITIK_POPULER.filter(([id]) => state.byId.has(id)).map(([id, nama]) =>
-      el("button", { type: "button", "data-id": id, text: nama, onclick: () => aturTitikAwal(id) })));
+  $("#buka-peta-awal").before(...TITIK_POPULER.filter(([id]) => state.byId.has(id)).map(([id, nama]) =>
+    el("button", { type: "button", "data-id": id, text: nama, onclick: () => aturTitikAwal(id) })));
   buatPicker($('[data-picker="wajib"]'), (x) => tambahDaftar("wajib", x.id));
   buatPicker($('[data-picker="hindari"]'), (x) => tambahDaftar("hindari", x.id));
   aturTitikAwal(b.titik_awal);
 
+  $("#buka-peta-awal").addEventListener("click", bukaPetaAwal);
+  $("#buka-lanjut").addEventListener("click", (e) => {
+    const buka = $("#lanjut").hidden;
+    $("#lanjut").hidden = !buka;
+    e.target.setAttribute("aria-expanded", String(buka));
+  });
   $("#jam-beda").addEventListener("change", aturJamPerHari);
   $("#hari").addEventListener("change", aturJamPerHari);
   $("#anggaran").addEventListener("input", (e) => {
     const digit = e.target.value.replace(/\D/g, "");
-    e.target.value = digit ? Number(digit).toLocaleString("id-ID") : "";
+    e.target.value = digit ? ribuan(Number(digit)) : "";
   });
   $("#form").addEventListener("submit", (e) => { e.preventDefault(); kirim(); });
-  $("#cari-ulang").addEventListener("click", () => kirim(true));
   $("#buat-ulang").addEventListener("click", () => kirim(true));
-  $("#lihat-rute").addEventListener("click", () => $("#rute").scrollIntoView({ behavior: "smooth", block: "center" }));
-  $("#simpan-jadwal").addEventListener("click", () => {
-    if (state.tab !== 0) pilihTab(0); // cetak semua hari, bukan hanya tab yang sedang dibuka
-    window.print();
-  });
+  $("#simpan-jadwal").addEventListener("click", () => window.print());
   $("#lepas-kunci").addEventListener("click", () => { state.kunci = []; perbaruiKunci(); });
 }
 
@@ -192,7 +206,7 @@ function pilihModa(kode) {
 function aturMinat(tag, nilai, keluaran, geser) {
   if (nilai > 0) state.minat[tag] = nilai;
   else delete state.minat[tag];
-  keluaran.textContent = angka(nilai, nilai % 1 ? 1 : 0);
+  keluaran.textContent = nilai % 1 ? angka(nilai, 1) : String(nilai);
   geser.style.setProperty("--isi", `${nilai * 100}%`);
 }
 
@@ -201,24 +215,24 @@ function aturTitikAwal(id) {
   state.titikAwal = d ? d.id : null;
   $("#titik-awal").value = d ? d.nama : "";
   $("#titik-awal").classList.remove("invalid");
-  for (const b of document.querySelectorAll("#pilihan-cepat button")) b.setAttribute("aria-pressed", String(b.dataset.id === state.titikAwal));
-  $("#pratinjau-awal").replaceChildren(d ? el("div", { class: "start-card" },
-    foto(d),
-    el("div", {}, el("strong", { text: d.nama }), el("small", { text: d.tags.map(labelTag).join(" · ") }))) : "");
+  for (const b of document.querySelectorAll("#pilihan-cepat button[data-id]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.id === state.titikAwal));
+  }
+  if (peta.awal) tandaiAwal();
   gambarGaleri();
 }
 
 function aturJamPerHari() {
   const beda = $("#jam-beda").checked;
   const wadah = $("#jam-per-hari");
-  $("#jam-sama").hidden = beda;
   wadah.hidden = !beda;
+  for (const x of ["#jam-mulai", "#jam-selesai"]) $(x).disabled = beda;
   if (!beda) return;
-  const n = Math.max(1, Math.min(7, Number($("#hari").value) || 1));
-  const sebelumnya = [...wadah.querySelectorAll(".row")].map((r) => [r.querySelector(".mulai").value, r.querySelector(".selesai").value]);
+  const n = Number($("#hari").value) || 1;
+  const sebelumnya = [...wadah.querySelectorAll(".day-row")].map((r) => [r.querySelector(".mulai").value, r.querySelector(".selesai").value]);
   wadah.replaceChildren(...Array.from({ length: n }, (_, i) => {
     const [a, b] = sebelumnya[i] || [$("#jam-mulai").value, $("#jam-selesai").value];
-    return el("div", { class: "row" },
+    return el("div", { class: "day-row" },
       el("span", { text: `Hari ${i + 1}` }),
       el("input", { type: "time", class: "field mulai", value: a, "aria-label": `Jam mulai hari ${i + 1}` }),
       el("input", { type: "time", class: "field selesai", value: b, "aria-label": `Jam selesai hari ${i + 1}` }));
@@ -246,7 +260,7 @@ function tampilkanDaftar() {
   gambarGaleri();
 }
 
-/* Kolom cari tempat dengan daftar pilihan bergambar. tunggal = true untuk titik awal. */
+/* Kolom cari tempat dengan daftar pilihan bergambar. tunggal = true untuk tempat berangkat. */
 function buatPicker(root, onPick, tunggal = false) {
   const input = root.querySelector("input");
   const list = root.querySelector(".options");
@@ -257,9 +271,10 @@ function buatPicker(root, onPick, tunggal = false) {
 
   function cari() {
     const q = input.value.trim().toLowerCase();
+    const cocok = (d) => d.nama.toLowerCase().includes(q) || d.nama_asli.toLowerCase().includes(q);
     const awalan = (d) => (d.nama.toLowerCase().startsWith(q) ? 0 : 1);
     hasil = state.data.destinasi
-      .filter((d) => !q || d.nama.toLowerCase().includes(q) || d.id.toLowerCase() === q)
+      .filter((d) => !q || cocok(d))
       .sort((a, b) => awalan(a) - awalan(b) || a.nama.localeCompare(b.nama))
       .slice(0, 8);
     aktif = hasil.length ? 0 : -1;
@@ -269,14 +284,14 @@ function buatPicker(root, onPick, tunggal = false) {
 
   function gambar() {
     if (!hasil.length) {
-      list.replaceChildren(el("li", { class: "none", text: "Tempat dengan nama itu tidak ditemukan" }));
+      list.replaceChildren(el("li", { class: "none", text: "Tempat dengan nama itu belum ada di daftar" }));
       return;
     }
     list.replaceChildren(...hasil.map((d, i) => el("li", {
       class: i === aktif ? "active" : null,
       onmousedown: (e) => { e.preventDefault(); pilih(i); },
     }, foto(d), el("div", {}, el("strong", { text: d.nama }),
-      el("small", { text: `${d.tags.map(labelTag).join(", ")} · ${d.tiket ? rp(d.tiket) : "gratis"}` })))));
+      el("small", { text: `${kategori(d.tags)} · ${d.tiket ? rp(d.tiket) : "gratis"}` })))));
   }
 
   function pilih(i) {
@@ -307,9 +322,43 @@ function buatPicker(root, onPick, tunggal = false) {
   });
 }
 
+/* "Pilih di peta": peta kecil berisi semua tempat; klik titik lalu "Berangkat dari sini". */
+function bukaPetaAwal(e) {
+  const wadah = $("#peta-awal-wadah");
+  wadah.hidden = !wadah.hidden;
+  e.target.setAttribute("aria-expanded", String(!wadah.hidden));
+  if (wadah.hidden) return;
+  if (typeof L === "undefined") {
+    wadah.replaceChildren(el("p", { class: "hint", text: "Peta belum bisa dimuat. Ketik nama tempatnya di kolom di atas." }));
+    return;
+  }
+  if (!peta.awal) {
+    peta.awal = L.map("peta-awal", { scrollWheelZoom: false }).setView([-6.215, 106.845], 11);
+    ubin(peta.awal);
+    for (const d of state.data.destinasi) {
+      L.marker([d.lat, d.lng], { icon: L.divIcon({ className: "", html: '<div class="mk dot"></div>', iconSize: [12, 12] }) })
+        .bindTooltip(d.nama, { direction: "top", offset: [0, -6] })
+        .bindPopup(() => el("div", { class: "pop" }, foto(d), el("h4", { text: d.nama }),
+          el("p", { text: kategori(d.tags) }),
+          el("button", { type: "button", text: "Berangkat dari sini", onclick: () => { aturTitikAwal(d.id); peta.awal.closePopup(); } })),
+        { maxWidth: 240, minWidth: 230 })
+        .addTo(peta.awal);
+    }
+    peta.awalLapis = L.layerGroup().addTo(peta.awal);
+  }
+  setTimeout(() => { peta.awal.invalidateSize(); tandaiAwal(); }, 0);
+}
+
+function tandaiAwal() {
+  peta.awalLapis.clearLayers();
+  const d = state.byId.get(state.titikAwal);
+  if (!d) return;
+  L.marker([d.lat, d.lng], { icon: ikonAwal(d), zIndexOffset: 1000 }).bindTooltip(`Berangkat dari ${d.nama}`).addTo(peta.awalLapis);
+}
+
 function masukan() {
   const jamHari = $("#jam-beda").checked
-    ? [...document.querySelectorAll("#jam-per-hari .row")].map((r) => [r.querySelector(".mulai").value, r.querySelector(".selesai").value])
+    ? [...document.querySelectorAll("#jam-per-hari .day-row")].map((r) => [r.querySelector(".mulai").value, r.querySelector(".selesai").value])
     : [$("#jam-mulai").value, $("#jam-selesai").value];
   const opsional = (sel) => ($(sel).value === "" ? null : Number($(sel).value));
   return {
@@ -331,7 +380,45 @@ function masukan() {
   };
 }
 
-// ===================================================================================== galeri destinasi
+/* Cek isian sederhana di peramban supaya kesalahan ketik langsung terlihat di dekat kolomnya. */
+function cekIsian() {
+  for (const f of document.querySelectorAll("#form .invalid")) f.classList.remove("invalid");
+  const salah = [];
+  const tandai = (sel, pesan) => { $(sel).classList.add("invalid"); salah.push(pesan); };
+  if (!state.titikAwal) tandai("#titik-awal", "Pilih tempat berangkat dari daftar.");
+  const pasangan = $("#jam-beda").checked
+    ? [...document.querySelectorAll("#jam-per-hari .day-row")].map((r) => [r.querySelector(".mulai"), r.querySelector(".selesai")])
+    : [[$("#jam-mulai"), $("#jam-selesai")]];
+  for (const [a, b] of pasangan) {
+    if (!a.value || !b.value || b.value <= a.value) {
+      b.classList.add("invalid");
+      salah.push("Jam selesai harus lebih lambat dari jam mulai.");
+      break;
+    }
+  }
+  if (!(Number($("#dewasa").value) >= 1)) tandai("#dewasa", "Minimal ada 1 orang dewasa.");
+  if (!(Number($("#anak").value || 0) >= 0)) tandai("#anak", "Jumlah anak tidak boleh kurang dari 0.");
+  if (!(Number($("#anggaran").value.replace(/\D/g, "")) > 0)) tandai("#anggaran", "Isi anggaran totalnya dulu.");
+  const mn = $("#min-hari").value;
+  const mx = $("#maks-hari").value;
+  if (mn !== "" && mx !== "" && Number(mn) > Number(mx)) {
+    $("#lanjut").hidden = false;
+    tandai("#min-hari", "Jumlah tempat paling sedikit tidak boleh lebih dari paling banyak.");
+  }
+  if (salah.length) {
+    tampilkanGalat({ jenis: "isian", daftar: salah });
+    const pertama = document.querySelector("#form .invalid");
+    if (pertama) {
+      pertama.scrollIntoView({ behavior: "smooth", block: "center" });
+      pertama.focus({ preventScroll: true });
+    }
+  } else {
+    $("#galat").hidden = true;
+  }
+  return !salah.length;
+}
+
+// ===================================================================================== galeri tempat
 
 function siapkanGaleri() {
   const filter = $("#filter-tag");
@@ -356,265 +443,232 @@ function siapkanGaleri() {
 function gambarGaleri() {
   if (!state.data) return;
   const { tag, q, tampil } = state.galeri;
+  const urut = (d) => (FAVORIT.includes(d.id) ? FAVORIT.indexOf(d.id) : FAVORIT.length);
   const daftar = state.data.destinasi
-    .filter((d) => (!tag || d.tags.includes(tag)) && (!q || d.nama.toLowerCase().includes(q)))
-    .sort((a, b) => Boolean(b.foto) - Boolean(a.foto) || a.nama.localeCompare(b.nama)); // yang berfoto lebih dulu
+    .filter((d) => (!tag || d.tags.includes(tag)) && (!q || d.nama.toLowerCase().includes(q) || d.nama_asli.toLowerCase().includes(q)))
+    .sort((a, b) => urut(a) - urut(b) || a.nama.localeCompare(b.nama));
   const kartu = daftar.slice(0, tampil).map((d) => {
-    const aksi = [
-      ["Mulai dari sini", state.titikAwal === d.id, () => aturTitikAwal(d.id)],
-      ["Wajib dikunjungi", state.wajib.includes(d.id), () => tambahDaftar("wajib", d.id)],
-      ["Lewati", state.hindari.includes(d.id), () => tambahDaftar("hindari", d.id)],
-    ];
-    return el("article", { class: "card" },
-      el("figure", {}, foto(d), el("figcaption", { text: kreditFoto(d) || " " })),
+    const tanda = state.titikAwal === d.id ? "Tempat berangkat"
+      : state.wajib.includes(d.id) ? "Harus dikunjungi" : state.hindari.includes(d.id) ? "Dilewati" : null;
+    return el("button", { type: "button", class: "paper card", onclick: () => bukaDetail(d) },
+      foto(d),
       el("h3", { text: d.nama }),
-      el("p", { class: "meta", text: `${d.tags.map(labelTag).join(" · ")} · ${d.tiket ? rp(d.tiket) : "Gratis"} · ${lama(d.durasi)}` }),
-      el("div", { class: "btns" }, aksi.map(([label, aktif, fn]) =>
-        el("button", { type: "button", "aria-pressed": String(aktif), text: label, onclick: fn }))));
+      el("p", { class: "cat", text: kategori(d.tags) }),
+      el("p", { class: "dur", text: `Sekitar ${lama(d.durasi)}` }),
+      tanda ? el("span", { class: "mark", text: tanda }) : null);
   });
-  $("#galeri").replaceChildren(...(kartu.length ? kartu : [el("p", { class: "cards-empty", text: "Belum ada destinasi yang cocok dengan pencarianmu." })]));
+  $("#galeri").replaceChildren(...(kartu.length ? kartu : [el("p", { class: "cards-empty", text: "Belum ada tempat yang cocok dengan pencarianmu." })]));
   $("#lebih-banyak").hidden = daftar.length <= tampil;
-  $("#lebih-banyak").textContent = `Lihat Semua ${daftar.length} Destinasi`;
+  $("#lebih-banyak").textContent = `Lihat semua ${daftar.length} tempat`;
+}
+
+function sumberJam(d) {
+  if (d.jam_dasar === "gmaps") return "Google Maps, Desember 2026";
+  if (d.jam_dasar === "dataset") return "Google Places (data asli, 2020)";
+  try { return new URL(d.jam_sumber.split(" ")[0]).hostname.replace(/^www\./, ""); } catch { return "situs resmi atau berita"; }
+}
+
+function bukaDetail(d) {
+  const dialog = $("#detail-tempat");
+  const aksi = [
+    ["Berangkat dari sini", state.titikAwal === d.id, () => aturTitikAwal(d.id)],
+    ["Harus dikunjungi", state.wajib.includes(d.id), () => tambahDaftar("wajib", d.id)],
+    ["Lewati", state.hindari.includes(d.id), () => tambahDaftar("hindari", d.id)],
+  ];
+  dialog.replaceChildren(
+    el("button", { type: "button", class: "close", "aria-label": "Tutup", text: "×", onclick: () => dialog.close() }),
+    foto(d),
+    el("h2", { id: "detail-nama", text: d.nama }),
+    el("p", { class: "cat", text: kategori(d.tags) }),
+    el("dl", {},
+      el("dt", { text: "Tiket masuk" }), el("dd", { text: d.tiket ? `${rp(d.tiket)} per orang` : "Gratis" }),
+      el("dt", { text: "Lama di sana" }), el("dd", { text: `Sekitar ${lama(d.durasi)}` }),
+      el("dt", { text: "Jam buka" }), el("dd", { text: jamMingguan(d.jam) }),
+      el("dt", { text: "Sumber jam" }), el("dd", { text: sumberJam(d) })),
+    d.foto_kredit ? el("p", { class: "credit", text: `Foto: ${d.foto_kredit}` }) : null,
+    el("div", { class: "acts" }, aksi.map(([label, aktif, fn]) => el("button", {
+      type: "button", class: "btn btn-soft", "aria-pressed": String(aktif), text: label,
+      onclick: () => { fn(); dialog.close(); },
+    }))));
+  dialog.showModal();
 }
 
 // ===================================================================================== kirim
 
-function tampil(id) {
-  $("#hasil").hidden = false;
-  for (const x of ["memuat", "galat", "rencana"]) $(`#${x}`).hidden = x !== id;
-}
-
-/* Cek isian sederhana di peramban supaya kesalahan ketik langsung terlihat di dekat kolomnya. */
-function cekIsian() {
-  for (const f of document.querySelectorAll("#form .invalid")) f.classList.remove("invalid");
-  const salah = [];
-  const tandai = (sel, pesan) => { $(sel).classList.add("invalid"); salah.push([sel, pesan]); };
-  if (!state.titikAwal) tandai("#titik-awal", "Pilih lokasi awal dari daftar.");
-  const hari = Number($("#hari").value);
-  if (!(hari >= 1 && hari <= 7)) tandai("#hari", "Jumlah hari antara 1 sampai 7.");
-  const pasangan = $("#jam-beda").checked
-    ? [...document.querySelectorAll("#jam-per-hari .row")].map((r) => [r.querySelector(".mulai"), r.querySelector(".selesai")])
-    : [[$("#jam-mulai"), $("#jam-selesai")]];
-  for (const [a, b] of pasangan) {
-    if (!a.value || !b.value || b.value <= a.value) {
-      b.classList.add("invalid");
-      salah.push([null, "Jam selesai harus lebih lambat dari jam mulai."]);
-      break;
-    }
-  }
-  if (!(Number($("#dewasa").value) >= 1)) tandai("#dewasa", "Minimal ada 1 orang dewasa.");
-  if (!(Number($("#anggaran").value.replace(/\D/g, "")) > 0)) tandai("#anggaran", "Isi total anggarannya dulu.");
-  const mn = $("#min-hari").value;
-  const mx = $("#maks-hari").value;
-  if (mn !== "" && mx !== "" && Number(mn) > Number(mx)) tandai("#min-hari", "Jumlah tempat paling sedikit tidak boleh melebihi paling banyak.");
-  const kotak = $("#cek-isian");
-  kotak.hidden = !salah.length;
-  kotak.textContent = salah.map(([, p]) => p).join(" ");
-  if (salah.length) {
-    const pertama = document.querySelector("#form .invalid");
-    pertama.scrollIntoView({ behavior: "smooth", block: "center" });
-    pertama.focus({ preventScroll: true });
-  }
-  return !salah.length;
-}
-
 async function kirim(ulang = false) {
   if (!cekIsian()) return;
   const tombol = $("#tombol");
-  tombol.disabled = true;
-  $("#cari-ulang").disabled = true;
+  for (const b of [tombol, $("#buat-ulang")]) b.disabled = true;
   tombol.textContent = "Sedang menyusun…";
-  for (const b of document.querySelectorAll("#buat-ulang, #cari-ulang")) b.disabled = true;
-  tampil("memuat");
-  $("#hasil").scrollIntoView({ behavior: "smooth" });
-  const mulai = performance.now();
+  state.memuat = true;
+  if (location.hash === "#jadwal") arahkan();
+  else location.hash = "#jadwal";
   try {
     const res = await fetch("/api/rencana", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      // "Buat Ulang Jadwal" memakai benih acak supaya algoritma genetika memberi susunan alternatif
+      // "Buat jadwal lain" memakai benih acak supaya algoritma genetika memberi susunan lain
       body: JSON.stringify(ulang ? { ...masukan(), ga: { seed: Math.floor(Math.random() * 1e6) } } : masukan()),
     });
     const hasil = await res.json();
+    state.memuat = false;
     if (hasil.ok) {
+      $("#galat").hidden = true;
       tampilkanRencana(hasil.rencana);
-      $("#status-teks").textContent = `Jadwal selesai disusun dalam ${angka((performance.now() - mulai) / 1000, 1)} detik.`;
+      arahkan();
     } else {
-      tampilkanGalat(hasil);
-      $("#status-teks").textContent = "Jadwal belum bisa dibuat. Penjelasannya ada di bawah.";
+      gagal(hasil);
     }
   } catch (err) {
-    tampilkanGalat({ jenis: "server", alasan: "server sedang tidak bisa dihubungi, coba beberapa saat lagi" });
-    $("#status-teks").textContent = "Koneksi ke server terputus.";
+    state.memuat = false;
+    gagal({ jenis: "server", alasan: "server sedang tidak bisa dihubungi, coba beberapa saat lagi" });
   } finally {
-    tombol.disabled = false;
-    $("#cari-ulang").disabled = false;
-    tombol.textContent = "Buat Jadwal Perjalanan";
-    for (const b of document.querySelectorAll("#buat-ulang, #cari-ulang")) b.disabled = false;
+    for (const b of [tombol, $("#buat-ulang")]) b.disabled = false;
+    tombol.textContent = "Buat jadwal";
   }
 }
 
-function tampilkanGalat(g) {
-  const pracek = g.jenis === "pracek";
-  const alasan = String(g.alasan || "").replace(/^Masukan tidak valid: /, "").split("; ");
-  const isiAlasan = alasan.length > 1
-    ? el("ul", {}, alasan.map((a) => el("li", { text: kapital(a) + "." })))
-    : kapital(alasan[0]) + ".";
-  $("#galat").replaceChildren(
-    el("p", { class: "kicker", text: "Belum bisa disusun", title: pracek ? `Pra-cek ${g.nomor} dari 8` : null }),
-    el("h2", { text: pracek ? "Jadwal perjalanan belum bisa dibuat" : "Ada pengaturan yang perlu diperbaiki" }),
-    el("dl", {},
-      el("dt", { text: "Kenapa" }), el("dd", {}, isiAlasan),
-      g.saran ? [el("dt", { text: "Coba" }), el("dd", { text: kapital(g.saran) + "." })] : null),
-    el("a", { class: "btn btn-outline", href: "#plan", text: "Ubah Pengaturan" }),
-  );
-  state.rencana = null; // rencana lama disembunyikan supaya tidak terbaca sebagai hasil masukan baru
+function gagal(g) {
+  state.rencana = null; // rencana lama tidak ditampilkan sebagai hasil isian baru
   state.kunci = [];
-  tampil("galat");
+  tampilkanGalat(g);
+  location.hash = "#rencana";
+  setTimeout(() => $("#galat").scrollIntoView({ behavior: "smooth", block: "center" }), 50);
 }
 
-// ===================================================================================== rencana
+function tampilkanGalat(g) {
+  const kapital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+  let isi;
+  if (g.jenis === "isian") {
+    isi = [el("h3", { text: "Ada isian yang perlu dicek" }), el("ul", {}, g.daftar.map((p) => el("li", { text: p })))];
+  } else {
+    const alasan = String(g.alasan || "").replace(/^Masukan tidak valid: /, "").split("; ");
+    isi = [
+      el("h3", { text: g.jenis === "pracek" ? "Jadwal belum bisa dibuat" : "Ada isian yang perlu diperbaiki" }),
+      alasan.length > 1 ? el("ul", {}, alasan.map((a) => el("li", { text: kapital(a) + "." })))
+        : el("p", { text: kapital(alasan[0]) + "." }),
+      g.saran ? el("p", {}, el("b", { text: "Coba: " }), kapital(g.saran) + ".") : null,
+    ];
+  }
+  $("#galat").replaceChildren(...isi);
+  $("#galat").hidden = false;
+}
+
+// ===================================================================================== hasil
 
 function tampilkanRencana(r) {
   state.rencana = r;
-  state.tab = 0;
   state.kunci = [];
   r.hari.forEach((h) => h.kunjungan.forEach((v) => { if (v.terkunci) state.kunci.push({ id: v.id, hari: h.ke }); }));
-  tampil("rencana");
-  $("#nav-rencana").hidden = false;
-
-  const m = r.masukan;
-  const namaHari = r.hari.map((h) => h.nama_hari);
-  const orang = `${m.dewasa} dewasa${m.anak ? ` dan ${m.anak} anak` : ""}`;
-  const minat = Object.entries(m.minat)
-    .sort((a, b) => b[1] - a[1]).map(([t]) => labelTag(t).toLowerCase()).join(", ");
-  const kendaraan = m.kendaraan > 1 ? ` (${m.kendaraan} kendaraan)` : "";
-  const kapan = m.hari > 1 ? `${m.hari} hari, ${namaHari[0]} sampai ${namaHari.at(-1)}` : `1 hari, ${namaHari[0]}`;
-  $("#meta-rencana").textContent = `${kapan} · ${orang} · ${m.moda}${kendaraan} · Lokasi awal: ${m.titik_awal.nama}`
-    + (m.minat_bawaan ? "" : ` · Preferensi: ${minat}`);
-
-  gambarRingkasan(r);
+  const s = r.ringkasan;
+  const stat = (judul, nilai) => el("div", {}, el("dt", { text: judul }), el("dd", { text: nilai }));
+  $("#ringkasan").replaceChildren(
+    stat("Jumlah tempat", `${s.tempat} tempat`),
+    stat("Lama perjalanan", `${r.masukan.hari} hari`),
+    stat("Jarak total", km(s.jarak_m)),
+    stat("Biaya", rp(s.biaya)),
+    stat("Sisa anggaran", rp(s.sisa)),
+  );
+  state.tab = (r.hari.find((h) => h.kunjungan.length) || r.hari[0]).ke;
+  $("#tab-hari").replaceChildren(...r.hari.map((h) => el("button", {
+    type: "button", role: "tab", "aria-selected": "false", onclick: () => pilihTab(h.ke),
+    text: `Hari ${h.ke} (${h.nama_hari})`,
+  })));
   $("#kotak-peringatan").hidden = !r.peringatan.length;
   $("#peringatan").replaceChildren(...r.peringatan.map((w) => el("li", { text: w })));
-  $("#tab-hari").replaceChildren(
-    el("button", { type: "button", role: "tab", "aria-selected": "true", text: "Semua hari", onclick: () => pilihTab(0) }),
-    ...r.hari.map((h) => el("button", { type: "button", role: "tab", "aria-selected": "false", onclick: () => pilihTab(h.ke) },
-      el("i", { style: `background:${warna(h.ke)}` }), `Hari ${h.ke} · ${h.nama_hari}`)),
-  );
-
-  perbaruiKunci();
   siapkanPeta();
-  gambarRute();
+  pilihTab(state.tab);
+  perbaruiKunci();
+  gambarCetak();
   gambarGA(r);
-}
-
-function gambarRingkasan(r) {
-  const m = r.masukan;
-  const s = r.ringkasan;
-  const stat = (judul, nilai, kecil) => el("div", {}, el("dt", { text: judul }), el("dd", {}, nilai, el("small", { text: kecil })));
-  const tempuh = r.hari.reduce((n, h) => n + h.kunjungan.reduce((x, v) => x + v.ruas.tempuh, 0) + (h.pulang ? h.pulang.tempuh : 0), 0);
-  const perHari = r.hari.map((h) => `${h.kunjungan.length}`).join(" · ");
-  $("#ringkasan").replaceChildren(
-    stat("Estimasi Biaya", rp(s.biaya), `sisa ${rp(s.sisa)} dari total anggaran`),
-    stat("Total Jarak Perjalanan", km(s.jarak_m), "termasuk perjalanan pulang"),
-    stat("Perkiraan Waktu Tempuh", lama(tempuh), "total waktu di jalan"),
-    stat("Destinasi Pilihan", String(s.tempat), (r.hari.length > 1 ? `${perHari} per hari` : "dalam 1 hari")
-      + (s.wajib_total ? ` · ${s.wajib_masuk} dari ${s.wajib_total} wajib` : ` · nilai minat ${angka(s.nilai)}`)),
-  );
-
-  const rinci = s.rincian_biaya;
-  const bagian = [["Tiket", rinci.tiket, "#1d1d27"], ["Transportasi", rinci.transport, "#e09f3e"], ["Parkir", rinci.parkir, "#2a9d6f"]];
-  const lebar = (x) => `${Math.max(0, (x / m.anggaran) * 100)}%`;
-  $("#anggaran-bar").replaceChildren(
-    el("div", { class: "budget-bar", role: "img", "aria-label": "Pemakaian anggaran" },
-      bagian.filter(([, x]) => x > 0).map(([n, x, c]) => el("i", { style: `width:${lebar(x)};background:${c}`, title: `${n} ${rp(x)}` }))),
-    el("div", { class: "budget-legend" },
-      bagian.map(([n, x, c]) => el("span", {}, el("i", { style: `background:${c}` }), `${n} ${rp(x)}`)),
-      el("span", {}, el("i", { style: "background:#e6e5ee" }), `Sisa anggaran ${rp(s.sisa)}`)));
 }
 
 function pilihTab(ke) {
   state.tab = ke;
-  [...$("#tab-hari").children].forEach((b, i) => b.setAttribute("aria-selected", String(i === ke)));
+  [...$("#tab-hari").children].forEach((b, i) => b.setAttribute("aria-selected", String(i + 1 === ke)));
+  $("#judul-rute").textContent = `Rute hari ${ke}`;
   gambarJadwal();
   gambarRute();
 }
 
-function gambarJadwal() {
-  const r = state.rencana;
-  const awal = r.masukan.titik_awal.nama;
-  const hari = r.hari.filter((h) => state.tab === 0 || h.ke === state.tab);
+const modaPendek = () => state.rencana.masukan.moda.split(" ")[0];
 
-  $("#jadwal").replaceChildren(...hari.map((h) => {
-    const info = h.kunjungan.length
-      ? `${jam(h.mulai)}–${jam(h.selesai)} · ${h.kunjungan.length} tempat · ${km(h.jarak_m)} · ${rp(h.biaya)}`
-      : `${jam(h.mulai)}–${jam(h.selesai)}`;
-    const kepala = el("header", { class: "day-head" },
-      el("h3", { style: `color:${warna(h.ke)}` }, `Hari ${h.ke}`, el("span", { text: h.nama_hari })),
-      el("p", { text: info }));
-    if (!h.kunjungan.length) {
-      const teks = h.dilewati ? "Tidak ada tempat yang muat pada jam hari ini, jadi hari ini dilewati."
-        : "Tidak ada kunjungan pada hari ini.";
-      return el("section", { class: "day" }, kepala, el("p", { class: "day-empty", text: teks }));
-    }
-    const baris = [barisDasar(jam(h.mulai), `Berangkat dari ${awal}`, "lokasi awal")];
-    h.kunjungan.forEach((v, i) => {
-      baris.push(barisRuas(v.ruas));
-      baris.push(barisTempat(h, v, i + 1));
-    });
-    baris.push(barisRuas(h.pulang));
-    baris.push(barisDasar(jam(h.pulang.jam), `Kembali ke ${awal}`, `total ${lama(h.pulang.jam - h.mulai)} perjalanan hari ini`));
-    return el("section", { class: "day" }, kepala, el("ol", { class: "timeline" }, baris));
-  }));
+function selRuas(x) {
+  if (!x) return el("td", { class: "jalan muted", text: "-" });
+  if (x.jarak_m === 0 && x.tempuh === 0) return el("td", { class: "jalan", "data-k": "Perjalanan" }, el("b", { text: "Lokasi sama" }));
+  return el("td", { class: "jalan", "data-k": "Perjalanan" },
+    el("b", { text: `${modaPendek()} ${x.tempuh} menit` }),
+    el("small", { text: `${km(x.jarak_m)}, ${x.biaya ? rp(x.biaya) : "tanpa biaya"}` }));
 }
 
-function barisDasar(waktu, teks, sub) {
-  return el("li", { class: "base" },
-    el("time", { text: waktu }),
-    el("span", { class: "home", icon: "home" }),
-    el("span", {}, teks, el("small", { text: sub })));
+function tabelHari(h, cetak = false) {
+  const awal = state.rencana.masukan.titik_awal.nama;
+  if (!h.kunjungan.length) {
+    return el("p", { class: "day-empty", text: h.dilewati ? "Tidak ada tempat yang muat pada jam hari ini, jadi hari ini dilewati."
+      : "Tidak ada kunjungan pada hari ini." });
+  }
+  const dasar = (waktu, teks, ruas) => el("tr", { class: "base" },
+    el("td", { class: "t", text: waktu }), el("td", { class: "tempat", text: teks }),
+    el("td", { class: "lama muted", text: "-" }), el("td", { class: "tiket muted", text: "-" }), selRuas(ruas));
+  const baris = [dasar(jam(h.mulai), `Berangkat dari ${awal}`, null)];
+  for (const v of h.kunjungan) baris.push(barisTempat(h, v, cetak));
+  baris.push(dasar(jam(h.pulang.jam), `Kembali ke ${awal}`, h.pulang));
+  const tiket = h.kunjungan.reduce((n, v) => n + v.tiket, 0);
+  const parkir = h.kunjungan.reduce((n, v) => n + v.parkir, 0);
+  const jalan = h.kunjungan.reduce((n, v) => n + v.ruas.biaya, 0) + h.pulang.biaya + parkir;
+  baris.push(el("tr", { class: "total" },
+    el("td", {}), el("td", { text: `Total hari ${h.ke}` }), el("td", {}),
+    el("td", { class: "tiket", "data-k": "Tiket", text: tiket ? rp(tiket) : "Gratis" }),
+    el("td", { class: "jalan", "data-k": "Perjalanan" }, rp(jalan),
+      parkir ? el("small", { text: ` termasuk parkir ${rp(parkir)}` }) : null)));
+  return el("table", { class: "tbl" },
+    el("thead", {}, el("tr", {}, ["Waktu", "Tempat", "Lama", "Tiket", "Perjalanan ke sini"].map((t) => el("th", { text: t })))),
+    el("tbody", {}, baris));
 }
 
-function barisRuas(x) {
-  const isi = x.jarak_m === 0 && x.tempuh === 0 ? "Masih di lokasi yang sama"
-    : `${x.tempuh} menit perjalanan · ${km(x.jarak_m)} · ${x.biaya ? rp(x.biaya) : "tanpa biaya"}`;
-  return el("li", { class: "leg", text: isi });
-}
-
-function barisTempat(h, v, no) {
-  const disimpan = state.kunci.some((k) => k.id === v.id);
-  const gambar = foto(v);
-  gambar.append(el("span", { class: "num", style: `background:${warna(h.ke)}`, text: no }));
-  const label = [
-    ...v.tags.map((t) => el("span", { class: "tag", text: labelTag(t) })),
-    v.wajib && !v.terkunci ? el("span", { class: "tag must", text: "Wajib dikunjungi" }) : null,
-    v.terkunci ? el("span", { class: "tag saved", text: "Dikunci" }) : null,
-    v.tunggu ? el("span", { class: "tag wait", text: `Tiba ${v.tunggu} menit sebelum buka` }) : null,
-  ];
-  const fakta = [
-    ["Tiba", jam(v.tiba)],
-    ["Lama kunjungan", lama(v.selesai - v.mulai)],
-    ["Tiket", v.tiket ? rp(v.tiket) : "gratis"],
-    ["Parkir", v.parkir ? rp(v.parkir) : "-"],
-    ["Skor minat", angka(v.minat, 2)],
-    ["Jam buka", jamBuka(v.jam_buka)],
-  ];
-  return el("li", { class: "stop", id: `tempat-${v.id}` },
-    el("figure", {}, gambar, el("figcaption", { text: kreditFoto(v) })),
+function barisTempat(h, v, cetak) {
+  const dikunci = state.kunci.some((k) => k.id === v.id);
+  const info = [`Buka ${rentang(v.jam_buka)}`, `skor minat ${angka(v.minat, 1)}`];
+  const tempat = el("div", { class: "place" },
+    foto(v),
     el("div", {},
-      el("p", { class: "when" }, `${jam(v.mulai)}–${jam(v.selesai)}`),
-      el("h4", { text: v.nama }),
-      el("div", { class: "tags" }, label),
-      el("dl", { class: "facts" }, fakta.map(([k, x]) => el("div", {}, el("dt", { text: k }), el("dd", { text: x })))),
+      el("h4", {}, v.nama,
+        v.wajib && !v.terkunci ? el("span", { class: "badge", text: "Wajib" }) : null,
+        dikunci ? el("span", { class: "badge", text: "Dikunci" }) : null),
+      el("p", { class: "info", text: info.join(" · ") }),
+      v.tunggu ? el("p", { class: "flag", text: `Tiba ${jam(v.tiba)}, menunggu buka ${v.tunggu} menit` }) : null,
       el("p", { class: "why", text: `${v.alasan}.` }),
-      el("div", { class: "actions" },
-        el("button", { type: "button", class: "link-btn", text: "Lihat di peta", onclick: () => fokusPeta(v.id) }),
+      cetak ? null : el("div", { class: "row-act" },
+        el("button", { type: "button", class: "link", text: "Lihat di peta", onclick: () => fokusPeta(v.id) }),
         el("button", {
-          type: "button", class: "link-btn", "aria-pressed": String(disimpan),
-          title: "Destinasi ini tetap di hari yang sama saat jadwal dibuat ulang",
-          text: disimpan ? "Terkunci" : "Kunci destinasi ini",
-          onclick: () => toggleKunci(h.ke, v.id),
+          type: "button", class: "link", "aria-pressed": String(dikunci),
+          title: "Tempat yang dikunci tetap di hari ini saat kamu buat jadwal lain",
+          text: dikunci ? "Dikunci" : "Kunci tempat ini", onclick: () => toggleKunci(h.ke, v.id),
         }))));
+  return el("tr", { id: cetak ? null : `tempat-${v.id}` },
+    el("td", { class: "t", text: jam(v.mulai) }),
+    el("td", { class: "tempat" }, tempat),
+    el("td", { class: "lama", "data-k": "Lama", text: lama(v.selesai - v.mulai) }),
+    el("td", { class: "tiket", "data-k": "Tiket" }, v.tiket ? rp(v.tiket) : "Gratis",
+      v.parkir ? el("small", { class: "muted", text: ` + parkir ${rp(v.parkir)}` }) : null),
+    selRuas(v.ruas));
+}
+
+function gambarJadwal() {
+  const h = state.rencana.hari.find((x) => x.ke === state.tab);
+  $("#jadwal").replaceChildren(tabelHari(h));
+}
+
+function gambarCetak() {
+  const r = state.rencana;
+  const m = r.masukan;
+  const orang = `${m.dewasa} dewasa${m.anak ? `, ${m.anak} anak` : ""}`;
+  $("#cetak").replaceChildren(
+    el("p", { class: "print-meta", text: `Berangkat dari ${m.titik_awal.nama} · ${orang} · ${m.moda} · anggaran ${rp(m.anggaran)}` }),
+    ...r.hari.map((h) => el("section", { class: "print-day" },
+      el("h2", { text: `Hari ${h.ke} (${h.nama_hari}), ${jam(h.mulai)}–${jam(h.selesai)}` }), tabelHari(h, true))),
+    r.peringatan.length ? el("section", { class: "print-day" }, el("h2", { text: "Catatan" }),
+      el("ul", {}, r.peringatan.map((w) => el("li", { text: w })))) : null);
 }
 
 function toggleKunci(ke, id) {
@@ -632,120 +686,83 @@ function toggleKunci(ke, id) {
 function perbaruiKunci() {
   const n = state.kunci.length;
   $("#bar-kunci").hidden = n === 0;
-  $("#judul-kunci").textContent = `${n} destinasi dikunci`;
+  $("#teks-kunci").textContent = `${n} tempat dikunci. Saat kamu buat jadwal lain, tempat ini tetap di harinya.`;
   if (state.rencana) gambarJadwal();
 }
 
 // ===================================================================================== peta Leaflet
 
-function siapkanPeta() {
-  if (peta.map) {
-    peta.map.invalidateSize();
-    return;
-  }
-  if (typeof L === "undefined") {
-    $("#peta-gagal").hidden = false;
-    $("#legenda").hidden = true;
-    return;
-  }
-  peta.map = L.map("peta", { zoomControl: false, scrollWheelZoom: false }).setView([-6.215, 106.845], 11);
-  L.control.zoom({ position: "topright" }).addTo(peta.map);
+function ubin(map) {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  }).addTo(peta.map);
-  peta.kandidat = L.layerGroup().addTo(peta.map);
-  peta.rute = L.layerGroup().addTo(peta.map);
-  for (const d of state.data.destinasi) {
-    L.circleMarker([d.lat, d.lng], { radius: 4.5, color: "#ffffff", weight: 1.5, fillColor: "#a6a4b8", fillOpacity: 0.95 })
-      .bindTooltip(d.nama, { direction: "top", offset: [0, -4] })
-      .bindPopup(() => popupKandidat(d), { maxWidth: 260, minWidth: 250 })
-      .addTo(peta.kandidat);
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+}
+
+function ikonAwal(d) {
+  const huruf = el("div", { class: "mk start", text: d.nama.trim()[0].toUpperCase() });
+  return L.divIcon({ className: "", html: huruf.outerHTML, iconSize: [28, 28], iconAnchor: [14, 14] });
+}
+
+function siapkanPeta() {
+  if (peta.rute) return;
+  if (typeof L === "undefined") {
+    $("#peta").hidden = true;
+    $("#peta-gagal").hidden = false;
+    return;
   }
-  peta.map.on("focus", () => peta.map.scrollWheelZoom.enable());
-  new ResizeObserver(() => {
-    peta.map.invalidateSize();
-    if (peta.batas) peta.map.fitBounds(peta.batas, { padding: [60, 60], maxZoom: 15 });
-  }).observe($("#peta"));
-}
-
-function popupKandidat(d) {
-  return el("div", { class: "pop" }, foto(d),
-    el("div", { class: "body" },
-      el("h4", { text: d.nama }),
-      el("p", { class: "muted", text: `${d.tags.map(labelTag).join(" · ")} · ${d.tiket ? rp(d.tiket) : "gratis"} · ${lama(d.durasi)}` }),
-      el("div", { class: "btns" },
-        el("button", { type: "button", text: "Wajib dikunjungi", onclick: () => { tambahDaftar("wajib", d.id); peta.map.closePopup(); } }),
-        el("button", { type: "button", text: "Lewati", onclick: () => { tambahDaftar("hindari", d.id); peta.map.closePopup(); } }))));
-}
-
-function popupKunjungan(h, v, no) {
-  return el("div", { class: "pop" }, foto(v),
-    el("div", { class: "body" },
-      el("p", { class: "muted", text: `Hari ${h.ke} · tempat ke-${no}` }),
-      el("h4", { text: v.nama }),
-      el("dl", {},
-        el("dt", { text: "Waktu" }), el("dd", { text: `${jam(v.mulai)}–${jam(v.selesai)}` }),
-        el("dt", { text: "Tiket dan parkir" }), el("dd", { text: v.tiket + v.parkir ? rp(v.tiket + v.parkir) : "gratis" })),
-      el("div", { class: "btns" }, el("button", { type: "button", text: "Lihat di jadwal", onclick: () => fokusJadwal(h.ke, v.id) }))));
+  peta.rute = L.map("peta", { scrollWheelZoom: false }).setView([-6.215, 106.845], 11);
+  ubin(peta.rute);
+  peta.lapis = L.layerGroup().addTo(peta.rute);
+  peta.rute.on("focus", () => peta.rute.scrollWheelZoom.enable());
 }
 
 function gambarRute() {
-  if (!peta.map) return;
-  peta.rute.clearLayers();
+  if (!peta.rute || !state.rencana || $("#view-jadwal").hidden) return;
+  peta.lapis.clearLayers();
   peta.penanda.clear();
   const r = state.rencana;
   const awal = r.masukan.titik_awal;
-  const fokus = [[awal.lat, awal.lng]];
-  for (const h of r.hari) {
-    if (!h.kunjungan.length) continue;
-    const aktif = state.tab === 0 || state.tab === h.ke;
+  const h = r.hari.find((x) => x.ke === state.tab);
+  const titik = [[awal.lat, awal.lng]];
+  if (h.kunjungan.length) {
     const jalur = [[awal.lat, awal.lng], ...h.kunjungan.map((v) => [v.lat, v.lng]), [awal.lat, awal.lng]];
-    L.polyline(jalur, { color: warna(h.ke), weight: aktif ? 4 : 3, opacity: aktif ? 0.9 : 0.15 }).addTo(peta.rute);
+    L.polyline(jalur, { color: "#1f6ee6", weight: 3, dashArray: "2 8", lineCap: "round" }).addTo(peta.lapis);
     h.kunjungan.forEach((v, i) => {
-      const ikon = L.divIcon({ className: "", html: `<div class="mk-stop" style="background:${warna(h.ke)}">${i + 1}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
-      const mk = L.marker([v.lat, v.lng], { icon: ikon, opacity: aktif ? 1 : 0.3, zIndexOffset: aktif ? 500 : 0 })
-        .bindTooltip(`Hari ${h.ke} · ${i + 1}. ${v.nama}`, { direction: "top", offset: [0, -14] })
-        .bindPopup(() => popupKunjungan(h, v, i + 1), { maxWidth: 260, minWidth: 250 })
-        .addTo(peta.rute);
+      const ikon = L.divIcon({ className: "", html: `<div class="mk">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
+      const mk = L.marker([v.lat, v.lng], { icon: ikon })
+        .bindTooltip(`${i + 1}. ${v.nama}`, { direction: "top", offset: [0, -14] })
+        .bindPopup(() => el("div", { class: "pop" }, foto(v), el("h4", { text: `${i + 1}. ${v.nama}` }),
+          el("p", { text: `${jam(v.mulai)}–${jam(v.selesai)} · ${v.tiket ? rp(v.tiket) : "gratis"}` }),
+          el("button", { type: "button", text: "Lihat di jadwal", onclick: () => fokusJadwal(v.id) })),
+        { maxWidth: 240, minWidth: 230 })
+        .addTo(peta.lapis);
       peta.penanda.set(v.id, mk);
-      if (aktif) fokus.push([v.lat, v.lng]);
+      titik.push([v.lat, v.lng]);
     });
   }
-  const ikonAwal = L.divIcon({ className: "", html: `<div class="mk-start">${IKON.home}</div>`, iconSize: [34, 34], iconAnchor: [17, 17] });
-  L.marker([awal.lat, awal.lng], { icon: ikonAwal, zIndexOffset: 1000 })
-    .bindTooltip(`Lokasi awal: ${awal.nama}`, { direction: "top", offset: [0, -16] })
-    .addTo(peta.rute);
-  peta.batas = L.latLngBounds(fokus);
-  peta.map.invalidateSize(); // wadah peta baru saja ditampilkan; ukurannya perlu dibaca ulang
-  peta.map.fitBounds(peta.batas, { padding: [60, 60], maxZoom: 15 });
-
-  $("#legenda").replaceChildren(
-    el("span", {}, el("strong", { text: "Rute Perjalanan" })),
-    el("span", {}, el("i", { class: "lg-start" }), "Lokasi awal"),
-    ...r.hari.filter((h) => h.kunjungan.length).map((h) =>
-      el("span", {}, el("i", { class: "lg-line", style: `background:${warna(h.ke)}` }), `Hari ${h.ke}`)),
-    el("span", {}, el("i", { class: "lg-cand" }), "Destinasi lain"));
+  L.marker([awal.lat, awal.lng], { icon: ikonAwal(awal), zIndexOffset: 1000 })
+    .bindTooltip(`Tempat berangkat: ${awal.nama}`, { direction: "top", offset: [0, -14] })
+    .addTo(peta.lapis);
+  peta.rute.invalidateSize();
+  peta.rute.fitBounds(L.latLngBounds(titik), { padding: [36, 36], maxZoom: 15 });
 }
 
 function fokusPeta(id) {
   const mk = peta.penanda.get(id);
   if (!mk) return;
-  if (window.matchMedia("(max-width: 1100px)").matches) $(".plan-map").scrollIntoView({ behavior: "smooth", block: "center" });
-  peta.map.flyTo(mk.getLatLng(), 15, { duration: 0.6 });
+  if (window.matchMedia("(max-width: 1000px)").matches) $("#rute").scrollIntoView({ behavior: "smooth", block: "center" });
+  peta.rute.flyTo(mk.getLatLng(), 15, { duration: 0.6 });
   setTimeout(() => mk.openPopup(), 650);
 }
 
-function fokusJadwal(ke, id) {
-  if (state.tab !== 0 && state.tab !== ke) pilihTab(ke);
+function fokusJadwal(id) {
   const baris = document.getElementById(`tempat-${id}`);
   if (!baris) return;
   baris.scrollIntoView({ behavior: "smooth", block: "center" });
-  baris.classList.add("focus");
-  setTimeout(() => baris.classList.remove("focus"), 1600);
 }
 
-// ===================================================================================== proses GA
+// ===================================================================================== detail perhitungan GA
 
 function gambarGA(r) {
   const g = r.ga;
@@ -783,12 +800,12 @@ function gambarGA(r) {
   const berhenti = g.berhenti === "stagnasi" ? "100 generasi tanpa perbaikan" : "batas generasi";
   const isi = [
     ["Generasi dijalankan", `${g.generasi} (${berhenti})`],
-    ["Terbaik ditemukan di generasi", String(g.generasi_terbaik)],
+    ["Terbaik di generasi", String(g.generasi_terbaik)],
     ["Jumlah dekode", g.dekode.toLocaleString("id-ID")],
     ["Waktu proses", `${angka(g.detik, 1)} detik`],
     ["Nilai sebelum pencarian lokal", angka(g.nilai_sebelum_ls)],
-    ["Nilai akhir", angka(r.ringkasan.nilai)],
-    ["Kandidat setelah penyaringan", String(r.masukan.kandidat)],
+    ["Nilai minat akhir", angka(r.ringkasan.nilai)],
+    ["Kandidat setelah disaring", String(r.masukan.kandidat)],
     ["F = (W, −U, V, −J, −B)", `(${f[0]}, ${f[1]}, ${angka(f[2], 3)}, ${f[3].toLocaleString("id-ID")}, ${f[4].toLocaleString("id-ID")})`],
   ];
   $("#info-ga").replaceChildren(...isi.map(([k, val]) => el("div", {}, el("dt", { text: k }), el("dd", { text: val }))));
@@ -797,10 +814,12 @@ function gambarGA(r) {
 // ===================================================================================== mulai
 
 async function mulai() {
+  window.addEventListener("hashchange", arahkan);
   try {
     state.data = await (await fetch("/api/data")).json();
   } catch (err) {
-    tampilkanGalat({ jenis: "server", alasan: "data destinasi tidak bisa dimuat; buka halaman ini lewat python app.py" });
+    tampilkanGalat({ jenis: "server", alasan: "data tempat tidak bisa dimuat; buka halaman ini lewat python app.py" });
+    arahkan();
     return;
   }
   for (const d of state.data.destinasi) state.byId.set(d.id, d);
@@ -809,11 +828,8 @@ async function mulai() {
   siapkanGaleri();
   gambarGaleri();
   $(".ga").addEventListener("toggle", () => { if (state.rencana) gambarGA(state.rencana); });
-  let tunda;
-  window.addEventListener("resize", () => {
-    clearTimeout(tunda);
-    tunda = setTimeout(() => { if (state.rencana) gambarGA(state.rencana); }, 150);
-  });
+  window.addEventListener("beforeprint", () => { if (state.rencana) gambarCetak(); });
+  arahkan();
 }
 
 mulai();

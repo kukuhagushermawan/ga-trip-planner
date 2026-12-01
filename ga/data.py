@@ -1,23 +1,28 @@
 """
 LANGKAH 0 - DATA
-Data dari repositori GA-pairwise-recommender-system (Qomariyah & Kazakov, 2021), ditambah jam buka oleh tim:
+Data dari repositori GA-pairwise-recommender-system (Qomariyah & Kazakov, 2021), ditambah jam buka, foto,
+dan nama tampil berbahasa Indonesia (field "name_id", mengikuti nama di Google Maps) oleh tim:
   jsonAttraction.txt  201 destinasi Jabodetabek: HTM Rp/orang, lama kunjungan (jam), tag, koordinat,
                       dan jam buka per hari pada field opening_hours (format periode Google Places).
-                      Tiap opening_hours punya field "source":
-                        "dataset"   100 destinasi, asli dari dataset (Google Places, Mei-Juni 2020)
-                        "web"       36 destinasi, diisi tim dari sumber web untuk tempat itu (Nov 2026)
-                        "estimate"  65 destinasi, diisi tim dengan jam umum kategori tempatnya (Nov 2026)
-                      dan "source_note" berisi URL sumber atau kategori perkiraan.
+                      Semua tempat dicek ulang di Google Maps pada 1 Desember 2026. Tiap opening_hours punya
+                      field "source" (angka = jumlah dari 148 kandidat):
+                        "gmaps"     128, jam mingguan di Google Maps saat dicek
+                        "web"       11, dari artikel atau situs resmi untuk tempat itu (Google Maps tidak mencantumkan)
+                        "dataset"   9, asli dari dataset (Google Places, Mei-Juni 2020); Google Maps kini tidak
+                                    mencantumkan jam, tempatnya masih terdaftar
+                        "none"      tanpa jam yang bisa dipastikan; tempat ini selalu masuk DIKECUALIKAN
+                      dan "source_note" berisi nama tempat di Google Maps atau URL sumber.
                       Field "photo" berisi foto tiap tempat: {"url", "source", "credit", "page"}, dengan source
-                        "dataset"    pictureSource asli yang masih bisa dimuat (99 kandidat)
-                        "wikimedia"  pengganti berlisensi bebas dari Wikimedia Commons (42 kandidat)
-                        "none"       belum ada foto yang cocok (52 kandidat); UI memakai gambar cadangan
+                        "dataset"    pictureSource asli yang masih bisa dimuat (79 kandidat)
+                        "wikimedia"  berlisensi bebas dari Wikimedia Commons (36 kandidat)
+                        "web"        dari halaman situs resmi atau media, lolos uji hotlink (22 kandidat)
+                        "arsip"      pictureSource asli yang sudah mati, dari salinan Internet Archive (11 kandidat)
   distanceMatrix.csv  jarak antardestinasi dalam meter  (-1 = tidak ada rute)
   durationMatrix.csv  waktu tempuh antardestinasi dalam detik  (-1 = tidak ada rute)
 
 Jam buka dibaca menjadi tuple 7 hari (0 = Minggu ... 6 = Sabtu), tiap hari berisi (buka, tutup)
 dalam menit sejak 00.00, atau None jika tutup. Tempat tanpa data -> opening = None (dianggap buka
-sepanjang hari dan ditandai di keluaran); aturan ini tetap ada meski dataset sekarang sudah lengkap.
+sepanjang hari dan ditandai di keluaran); aturan ini tetap ada meski semua kandidat kini punya jam buka.
 """
 import csv
 import json
@@ -26,8 +31,12 @@ from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
-# Hasil audit data: 8 destinasi ini tidak dipakai sebagai kandidat GA.
+# Hasil audit data (cek Google Maps 1 Desember 2026): destinasi ini tidak dipakai sebagai kandidat GA.
 SALAH_GEOKODE = "jarak > 100 km ke hampir semua destinasi (salah geokode)"
+TUTUP_PERMANEN = "tutup permanen menurut Google Maps (Desember 2026)"
+TUTUP_SEMENTARA = "tutup sementara menurut Google Maps (Desember 2026)"
+TIDAK_TERDAFTAR = "tidak lagi terdaftar di Google Maps (Desember 2026)"
+TANPA_JAM = "jam buka tidak tercantum di Google Maps maupun sumber resmi"
 DIKECUALIKAN = {
     "East Java Pavilion": SALAH_GEOKODE,
     "Merdeka Palace": SALAH_GEOKODE,
@@ -37,6 +46,51 @@ DIKECUALIKAN = {
     "Sangga Buana": SALAH_GEOKODE,
     "Sarmiento Parakantja Timber": SALAH_GEOKODE,
     "Nofri kasur": "tidak punya rute ke destinasi lain (semua sel -1)",
+    "IMAGISPACE": TUTUP_PERMANEN,
+    "Museum Olahraga TMII": TUTUP_PERMANEN,
+    "Museum Telekomunikasi": TUTUP_PERMANEN,
+    "Taman Buaya Tanjung Pasir": TUTUP_PERMANEN,
+    "Taman Puring Market": TUTUP_PERMANEN,
+    "Taman Ria Atmaja": TUTUP_PERMANEN,
+    "UI Park": TUTUP_PERMANEN,
+    "Waterbom Pantai Indah Kapuk": TUTUP_PERMANEN,
+    "Akili Museum of Art": TUTUP_SEMENTARA,
+    "Basoeki Abdullah Museum": TUTUP_SEMENTARA,
+    "Danau Hutan Kota Kemayoran": TUTUP_SEMENTARA,
+    "National Gallery of Indonesia": TUTUP_SEMENTARA,
+    "Theater Garuda Taman Bhinneka Tunggal Ika": TUTUP_SEMENTARA,
+    "Aqua Fun": TIDAK_TERDAFTAR,
+    "Depok Fantasi Waterpark - Aladdin": TIDAK_TERDAFTAR,
+    "Dunia Serangga": TIDAK_TERDAFTAR,
+    "JPG MTB PARK (MTB MEETING POINT) Jalur Pipa Gas MTB Community": TIDAK_TERDAFTAR,
+    "Kosan Muslimah Taman Cempaka": TIDAK_TERDAFTAR,
+    "Museum Reksa Artha": TIDAK_TERDAFTAR,
+    "SS Waterpark TMII": TIDAK_TERDAFTAR,
+    "Taman Maju Bersama": TIDAK_TERDAFTAR,
+    "Air Mancur Waduk Grogol": TANPA_JAM,
+    "Al-Bina Mosque": TANPA_JAM,
+    "Cibubur Park": TANPA_JAM,
+    "Danau Sunter Barat": TANPA_JAM,
+    "HUTAN KOTA WADUK CINCIN": TANPA_JAM,
+    "Jalan Gedung Kesenian": TANPA_JAM,
+    "Jalan Jaksa": TANPA_JAM,
+    "Marunda Beach": TANPA_JAM,
+    "Mausoleum OG Khouw": TANPA_JAM,
+    "Musholla Pasar Malam CNI": TANPA_JAM,
+    "Pelabuhan Perikanan Samudera Nizam Zachman": TANPA_JAM,
+    "Port of Tanjung Priok": TANPA_JAM,
+    "Pulau Bidadari": TANPA_JAM,
+    "Setu Pedongkelan": TANPA_JAM,
+    "Sion Church": TANPA_JAM,
+    "Situ Gede Tangerang": TANPA_JAM,
+    "Situ Pamulang": TANPA_JAM,
+    "Taman O": TANPA_JAM,
+    "Taman Potret": TANPA_JAM,
+    "Taman Spatodhea": TANPA_JAM,
+    "Travel Mangroove Forests": TANPA_JAM,
+    "Waduk Pluit": TANPA_JAM,
+    "Waduk Setia Budi Timur": TANPA_JAM,
+    "Pesona Aquarium Kebagusan": "toko ikan hias tanpa foto tempat yang bisa ditampilkan",
 }
 
 SEHARIAN = (0, 1440)
@@ -54,11 +108,12 @@ class Destinasi:
     visit_hours: float  # lama kunjungan, jam
     opening: tuple = None  # 7 hari: (buka, tutup) dalam menit atau None = tutup; opening None = tanpa data
     ticket_child: int = None  # kosong -> memakai harga dewasa
-    opening_basis: str = None  # asal jam buka: "dataset" | "web" | "estimate" | None (tanpa data)
-    opening_source: str = ""  # keterangan asal jam buka (URL sumber atau kategori perkiraan)
+    opening_basis: str = None  # asal jam buka: "gmaps" | "web" | "dataset" | None (tanpa data)
+    opening_source: str = ""  # keterangan asal jam buka (nama di Google Maps atau URL sumber)
     photo: str = ""  # URL foto; kosong = belum ada foto (UI memakai gambar cadangan)
-    photo_source: str = ""  # "dataset" | "wikimedia" | "none"
+    photo_source: str = ""  # "dataset" | "wikimedia" | "web" | "arsip" | "none"
     photo_credit: str = ""  # nama situs atau fotografer + lisensi
+    nama: str = ""  # nama tampil berbahasa Indonesia (field name_id); kosong -> sama dengan name
 
     def jam_buka(self, hari_kalender):
         """(buka, tutup) dalam menit pada hari kalender (0 = Minggu), atau None jika tutup."""
@@ -69,11 +124,6 @@ class Destinasi:
     @property
     def punya_jam_buka(self):
         return self.opening is not None
-
-    @property
-    def jam_perkiraan(self):
-        """True jika jam buka hanya perkiraan kategori (ditandai di keluaran)."""
-        return self.opening_basis == "estimate"
 
     @property
     def tiket_anak(self):
@@ -185,6 +235,7 @@ def parse_destinasi(text):
                 photo=foto.get("url", ""),
                 photo_source=foto.get("source", "none"),
                 photo_credit=foto.get("credit", ""),
+                nama=p.get("name_id") or name,
             )
         )
     return hasil
@@ -230,9 +281,9 @@ def load_dataset(folder=DATA_DIR):
 
 
 def cari_destinasi(dataset, kunci):
-    """Cari destinasi dengan ID (ID007) atau nama persis (huruf besar/kecil diabaikan)."""
+    """Cari destinasi dengan ID (ID007), nama dataset, atau nama tampil (huruf besar/kecil diabaikan)."""
     k = str(kunci).strip().lower()
     for d in dataset.destinasi:
-        if d.id.lower() == k or d.name.lower() == k:
+        if k in (d.id.lower(), d.name.lower(), d.nama.lower()):
             return d
     raise ValueError(f"destinasi '{kunci}' tidak ditemukan (pakai ID seperti ID007 atau nama persis)")
